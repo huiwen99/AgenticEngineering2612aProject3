@@ -275,7 +275,16 @@ app.post('/api/photos', async (c) => {
     const cat = (res[res.length - 1].results as { id: number; kind: string }[])[0]
     return c.json({ id: photoId, catId: cat.id, kind: cat.kind }, 201)
   } catch (e) {
-    // Nothing references these keys unless the batch committed, which it did not if we are here.
+    // D1 can throw after committing (timeout, dropped response). Only delete the R2 objects when the
+    // post verifiably does not exist; if it does, the upload succeeded, so report success.
+    let row: { id: number; cat_id: number; kind: string } | null
+    try {
+      row = await c.env.DB.prepare('SELECT p.id, p.cat_id, c.kind FROM photos p JOIN cats c ON c.id = p.cat_id WHERE p.r2_key = ?')
+        .bind(keys[0]).first()
+    } catch {
+      throw e // cannot tell: keep the files (a stray orphan is better than a post without images)
+    }
+    if (row) return c.json({ id: row.id, catId: row.cat_id, kind: row.kind }, 201)
     await c.env.PHOTOS.delete(keys).catch(() => {})
     throw e
   }

@@ -14,3 +14,7 @@ WHERE kind = 'pet'
   AND EXISTS (SELECT 1 FROM photos p WHERE p.cat_id = cats.id AND p.cat_name <> '' AND p.kind = 'pet')
   AND (SELECT COUNT(*) FROM photos p WHERE p.cat_id = cats.id AND p.cat_name <> '' AND p.kind = 'stray')
     > (SELECT COUNT(*) FROM photos p WHERE p.cat_id = cats.id AND p.cat_name <> '' AND p.kind = 'pet');
+
+-- The upload route finds a new post by its (random, per-upload) R2 key: make that lookup indexed
+-- and guarantee uniqueness. Keys are `<userId>/<uuid>`, so existing rows cannot collide.
+CREATE UNIQUE INDEX idx_photos_r2_key ON photos(r2_key);
