@@ -438,7 +438,9 @@ app.delete('/api/photos/:id', async (c) => {
     // Remove the cat too once its last photo is gone.
     c.env.DB.prepare('DELETE FROM cats WHERE id = ? AND NOT EXISTS (SELECT 1 FROM photos WHERE cat_id = ?)').bind(post.cat_id, post.cat_id),
   ])
-  await c.env.PHOTOS.delete(results.map((r) => r.r2_key))
+  // The post is already gone from the DB, so an R2 hiccup must not turn this into a 500 (the client would think
+  // the delete failed and a retry would 404). Log it: the orphaned objects are harmless and keyed by user id.
+  await c.env.PHOTOS.delete(results.map((r) => r.r2_key)).catch((e) => console.error('R2 cleanup failed for deleted post', id, e))
   return c.json({ ok: true })
 })
 
