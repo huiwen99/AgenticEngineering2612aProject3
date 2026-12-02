@@ -7,6 +7,7 @@ type Env = {
   ASSETS: Fetcher
   MAX_USERS: string
   INVITE_CODE: string
+  ADMIN_TOKEN?: string
 }
 type User = { id: number; username: string }
 type Vars = { user: User }
@@ -52,6 +53,36 @@ async function startSession(c: any, userId: number) {
   })
 }
 
+async function pruneSessions(db: D1Database) {
+  await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(new Date().toISOString()).run()
+}
+
+// R2 keys are `${userId}/<uuid>`, so a prefix listing finds all of a member's photos. Idempotent and retryable.
+async function purgeMemberPhotos(env: Env, userId: number) {
+  let cursor: string | undefined
+  do {
+    const page = await env.PHOTOS.list({ prefix: `${userId}/`, cursor, limit: 1000 })
+    if (page.objects.length) await env.PHOTOS.delete(page.objects.map((o) => o.key))
+    cursor = page.truncated ? page.cursor : undefined
+  } while (cursor)
+}
+
+// Remove a member completely. Photos go first: if R2 fails we throw and the account stays intact, so the
+// member/admin can simply retry. Then the DB rows go in one atomic batch (children first), then R2 is purged
+// once more to catch an upload that raced with the deletion (after the batch, new uploads fail the user FK).
+async function deleteMember(env: Env, userId: number) {
+  await purgeMemberPhotos(env, userId)
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM reactions WHERE user_id = ? OR photo_id IN (SELECT id FROM photos WHERE user_id = ?)').bind(userId, userId),
+    env.DB.prepare('DELETE FROM photo_images WHERE photo_id IN (SELECT id FROM photos WHERE user_id = ?)').bind(userId),
+    env.DB.prepare('DELETE FROM photos WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM cats WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM users WHERE id = ?').bind(userId),
+  ])
+  await purgeMemberPhotos(env, userId).catch((e) => console.error('race cleanup of R2 failed for user', userId, e))
+}
+
 // ---------- auth ----------
 app.post('/api/register', async (c) => {
   const body = await c.req.json().catch(() => null)
@@ -92,6 +123,7 @@ app.post('/api/login', async (c) => {
   // Always do the hash work so timing doesn't reveal whether a username exists.
   const hash = await hashPassword(password, row?.salt ?? '00'.repeat(16))
   if (!row || !timingSafeEqual(hash, row.password_hash)) return c.json({ error: 'Wrong username or password' }, 401)
+  await pruneSessions(c.env.DB) // opportunistic cleanup; the daily cron does the same
   await startSession(c, row.id)
   return c.json({ id: row.id, username: row.username })
 })
@@ -100,6 +132,22 @@ app.post('/api/logout', async (c) => {
   const token = getCookie(c, 'session')
   if (token) await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(token)).run()
   deleteCookie(c, 'session', { path: '/' })
+  return c.json({ ok: true })
+})
+
+// Admin removal of a member. Not session based: gated by the ADMIN_TOKEN secret (disabled when unset).
+// Registered BEFORE the session middleware below and never calls next(), so it is the only route that skips it;
+// the middleware's allow-list stays an exact-path list.
+// usage: curl -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" https://<host>/api/admin/members/<username>
+app.delete('/api/admin/members/:username', async (c) => {
+  const expected = c.env.ADMIN_TOKEN
+  if (!expected || expected.length < 16) return c.json({ error: 'Not found' }, 404)
+  const given = (c.req.header('Authorization') ?? '').replace(/^Bearer /, '')
+  if (!timingSafeEqual(await sha256(given), await sha256(expected))) return c.json({ error: 'Forbidden' }, 403)
+  const row = await c.env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(c.req.param('username')).first<{ id: number }>()
+  if (!row) return c.json({ error: 'No such member' }, 404)
+  await deleteMember(c.env, row.id)
+  console.log(`AUDIT admin removed member id=${row.id} username=${c.req.param('username')}`)
   return c.json({ ok: true })
 })
 
@@ -118,6 +166,25 @@ app.use('/api/*', async (c, next) => {
 })
 
 app.get('/api/me', (c) => c.json(c.get('user')))
+
+// Sign out of every device (all of this member's sessions).
+app.post('/api/logout-all', async (c) => {
+  await c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(c.get('user').id).run()
+  deleteCookie(c, 'session', { path: '/' })
+  return c.json({ ok: true })
+})
+
+// Leave the group: needs the current password; frees the seat.
+app.post('/api/account/delete', async (c) => {
+  const me = c.get('user')
+  const body = await c.req.json().catch(() => null)
+  const row = await c.env.DB.prepare('SELECT password_hash, salt FROM users WHERE id = ?').bind(me.id).first<{ password_hash: string; salt: string }>()
+  const hash = await hashPassword(String(body?.password ?? ''), row?.salt ?? '00'.repeat(16))
+  if (!row || !timingSafeEqual(hash, row.password_hash)) return c.json({ error: 'Wrong password' }, 403)
+  await deleteMember(c.env, me.id)
+  deleteCookie(c, 'session', { path: '/' })
+  return c.json({ ok: true })
+})
 
 // ---------- helpers ----------
 function jpegSize(buf: ArrayBuffer): { w: number; h: number } | null {
@@ -298,11 +365,13 @@ app.get('/api/images/:id', async (c) => {
   const row = await c.env.DB.prepare('SELECT r2_key, content_type FROM photo_images WHERE id = ?')
     .bind(c.req.param('id')).first<{ r2_key: string; content_type: string }>()
   if (!row) return c.json({ error: 'Not found' }, 404)
-  const obj = await c.env.PHOTOS.get(row.r2_key)
+  // no-cache + strong ETag: browsers may keep the file but must revalidate, and the row lookup above
+  // means a deleted image 404s on revalidation instead of being served from a stale cache.
+  const obj = await c.env.PHOTOS.get(row.r2_key, { onlyIf: c.req.raw.headers })
   if (!obj) return c.json({ error: 'Not found' }, 404)
-  return new Response(obj.body, {
-    headers: { 'Content-Type': row.content_type, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' },
-  })
+  const headers = { 'Cache-Control': 'private, no-cache', ETag: obj.httpEtag, 'X-Content-Type-Options': 'nosniff' }
+  if (!('body' in obj)) return new Response(null, { status: 304, headers })
+  return new Response(obj.body, { headers: { ...headers, 'Content-Type': row.content_type } })
 })
 
 app.delete('/api/photos/:id', async (c) => {
@@ -345,4 +414,10 @@ app.delete('/api/photos/:id/reaction', async (c) => {
 
 app.notFound((c) => c.req.path.startsWith('/api/') ? c.json({ error: 'Not found' }, 404) : c.env.ASSETS.fetch(c.req.raw))
 
-export default app
+export default {
+  fetch: app.fetch,
+  // Daily cron (see wrangler.toml): drop expired sessions.
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(pruneSessions(env.DB))
+  },
+}
