@@ -164,6 +164,7 @@
   .tile small { color:var(--print-muted); font-size:.85rem; }
   .tile .tag { justify-self:start; margin-top:4px; }
 
+  .more { display:grid; justify-items:center; margin:-8px 0 8px; }
   .cathead { background:var(--surface); border:2px dashed var(--stitch); border-radius:16px; padding:18px 20px; margin-bottom:34px; display:grid; gap:8px; justify-items:start; }
   .cathead h2 { margin:0; font:700 2.1rem/1.1 var(--hand); letter-spacing:-.015em; text-wrap:balance; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
   .cathead .tag { color:var(--ink-2); border-color:var(--ink-2); }
@@ -200,13 +201,18 @@
                      clip-path:polygon(0 0,100% 0,97% 25%,100% 50%,97% 75%,100% 100%,0 100%,3% 75%,0 50%,3% 25%); }
   .cropper canvas { width:100%; display:block; aspect-ratio:1/1; border-radius:2px; }
   .cropper.movable canvas { cursor:grab; } .cropper.movable canvas:active { cursor:grabbing; }
-  .previews { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  .previews { display:flex; gap:12px 20px; flex-wrap:wrap; justify-content:center; }
   .thumb { position:relative; border:2.5px solid transparent; border-radius:8px; cursor:pointer; line-height:0; }
   .thumb.on { border-color:var(--accent); }
   .thumb canvas { width:56px; height:56px; border-radius:5px; display:block; }
-  .thumb .x { position:absolute; top:-9px; right:-9px; width:24px; height:24px; min-height:0; padding:0; border-radius:50%; display:grid; place-items:center;
-              background:var(--surface); border:1.5px solid var(--ink); color:var(--ink); }
-  .thumb .x svg { width:13px; height:13px; }
+  /* 44x44 tap target around a 24px round badge (same centre as before) */
+  .thumb .x { position:absolute; top:-19px; right:-19px; width:44px; height:44px; min-height:0; padding:0; border:0; border-radius:50%; display:grid; place-items:center;
+              background:transparent; color:var(--ink); }
+  .thumb .x::before { content:""; position:absolute; width:24px; height:24px; border-radius:50%; background:var(--surface); border:1.5px solid var(--ink); }
+  .thumb .x svg { position:relative; width:13px; height:13px; }
+  /* Add dialog: keep Cancel/Post reachable while the form scrolls; smaller cropper on short phones */
+  dialog .row.pin { position:sticky; bottom:-22px; margin:0 -22px -22px; padding:12px 22px 22px; background:var(--surface); }
+  @media (max-height:720px) { .cropper { max-width:min(340px, 40vh); } }
 
   @media (max-width:520px) {
     header { padding:10px 12px; }
@@ -228,7 +234,7 @@
 const EMOJI = ['❤️','😻','😹','🐾','😿'];
 const EMOJI_LABEL = { '❤️':'Love', '😻':'Heart eyes', '😹':'Laughing', '🐾':'Paw', '😿':'Sad' };
 const IMG_SIZE = 1080, MAX_IMAGES = 5;
-let me = null, registerMode = false, members = [];
+let me = null, registerMode = false, members = [], authNotice = '';
 const filters = { kind: '', owner: '' };
 
 const $app = document.getElementById('app');
@@ -275,6 +281,18 @@ async function api(path, opts = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong'), { status: res.status });
   return data;
 }
+// Like api() but for paged lists: also returns the cursor for the next page (null when there is none).
+async function apiPage(path) {
+  const res = await fetch(path);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong'), { status: res.status });
+  return { posts: data, next: res.headers.get('X-Next-Before') };
+}
+// An expired session (401) from any action sends the person back to the login screen.
+function sessionExpired() {
+  if (dlg.open) dlg.close();
+  me = null; authNotice = 'Your session ended. Please log in again.'; location.hash = ''; renderAuth();
+}
 const json = (method, body) => ({ method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kindTag = k => `<span class="tag ${k === 'stray' ? 'stray' : ''}">${k === 'stray' ? 'stray' : 'pet'}</span>`;
@@ -301,16 +319,17 @@ function renderAuth() {
     <form class="auth" id="authForm">
       <div class="brand">${MARK}<span>Cat Club</span></div>
       <p class="sub">A private place to look at cats.</p>
-      <input name="username" placeholder="Username" autocomplete="username" required>
-      <input name="password" type="password" placeholder="Password" autocomplete="${registerMode ? 'new-password' : 'current-password'}" required>
-      ${registerMode ? '<input name="invite" placeholder="Group invite code" required>' : ''}
+      <input name="username" placeholder="Username" aria-label="Username" autocomplete="username" required>
+      <input name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="${registerMode ? 'new-password' : 'current-password'}" required>
+      ${registerMode ? '<input name="invite" placeholder="Group invite code" aria-label="Group invite code" required>' : ''}
       <div class="err" id="err" role="alert"></div>
       <button class="primary" style="justify-content:center;min-height:46px">${registerMode ? 'Join the club' : 'Log in'}</button>
       <button type="button" class="link" id="toggle">${registerMode ? 'Already a member? Log in' : 'New here? Join with invite code'}</button>
     </form>`;
+  document.getElementById('err').textContent = authNotice;
   document.getElementById('toggle').onclick = () => { registerMode = !registerMode; renderAuth(); };
   document.getElementById('authForm').onsubmit = async e => {
-    e.preventDefault();
+    e.preventDefault(); authNotice = '';
     const f = Object.fromEntries(new FormData(e.target));
     try {
       me = await api(registerMode ? '/api/register' : '/api/login', json('POST', f));
@@ -430,13 +449,14 @@ function bindPosts(container, posts) {
             rx.epoch++;
             p.myReaction = rx.ok.mine; p.reactions = { ...rx.ok.counts };
             paint();
+            if (err.status === 401) return sessionExpired();
             alert(err.message);
           }
         });
       } else if (btn.dataset.act === 'del') {
         if (confirm('Delete this post and its photos?')) { await api(`/api/photos/${p.id}`, { method: 'DELETE' }); reload(); }
       } else if (btn.dataset.act === 'edit') openEditCat(p.cat);
-    } catch (err) { alert(err.message); }
+    } catch (err) { if (err.status === 401) return sessionExpired(); alert(err.message); }
   };
   container.addEventListener('scroll', e => {
     const s = e.target; if (!s.classList || !s.classList.contains('slides')) return;
@@ -445,14 +465,41 @@ function bindPosts(container, posts) {
   }, true);
 }
 
+/* ---------- "Load more" paging (cursor = X-Next-Before from the server) ---------- */
+function bindMore(box, posts, basePath, next, { showCat = true, skip = null } = {}) {
+  const old = box.nextElementSibling; if (old && old.classList.contains('more')) old.remove();
+  if (!next) return;
+  const wrap = document.createElement('div'); wrap.className = 'more';
+  wrap.innerHTML = '<button type="button">Load more</button>';
+  box.after(wrap);
+  const btn = wrap.firstChild;
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = 'Loading…';
+    try {
+      const page = await apiPage(basePath + (basePath.includes('?') ? '&' : '?') + 'before=' + next);
+      if (!box.isConnected) return;   // the view was replaced while loading
+      const fresh = page.posts.filter(p => !skip || p.id !== skip.id);   // cat of the week is already pinned above
+      fresh.forEach(p => box.insertAdjacentHTML('beforeend', postHtml(p, { showCat })));
+      posts.push(...fresh);
+      next = page.next;
+      if (!next) wrap.remove(); else { btn.disabled = false; btn.textContent = 'Load more'; }
+    } catch (e) {
+      if (e.status === 401) return sessionExpired();
+      btn.disabled = false; btn.textContent = 'Load more'; alert(e.message);
+    }
+  };
+}
+
 /* ---------- views ---------- */
 async function viewFeed(seq) {
   view().innerHTML = filterBar() + '<div id="featured"></div><div id="posts"></div>';
   bindFilters(reload);
   const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
   const filtered = !!qs;
-  const [allPosts, featured] = await Promise.all([api('/api/photos' + (qs ? '?' + qs : '')), filtered ? null : api('/api/featured')]);
+  const feedPath = '/api/photos' + (qs ? '?' + qs : '');
+  const [page, featured] = await Promise.all([apiPage(feedPath), filtered ? null : api('/api/featured')]);
   if (seq !== viewSeq) return;   // a newer filter/route change superseded this fetch
+  const allPosts = page.posts;
   const posts = featured ? allPosts.filter(p => p.id !== featured.id) : allPosts;   // don't show it twice
   const box = document.getElementById('posts'), fbox = document.getElementById('featured');
   if (featured) fbox.innerHTML = postHtml(featured, { featured: true });
@@ -465,6 +512,7 @@ async function viewFeed(seq) {
   // featured and feed copies are separate objects; bind both containers against their own lists
   bindPosts(fbox, [featured].filter(Boolean));
   bindPosts(box, posts);
+  bindMore(box, posts, feedPath, page.next, { skip: featured });
 }
 
 async function viewCats(seq) {
@@ -482,8 +530,10 @@ async function viewCats(seq) {
 }
 
 async function viewCat(id, seq) {
-  const [cat, posts] = await Promise.all([api('/api/cats/' + id), api('/api/photos?cat=' + id)]);
+  const catPath = '/api/photos?cat=' + id;
+  const [cat, page] = await Promise.all([api('/api/cats/' + id), apiPage(catPath)]);
   if (seq !== viewSeq) return;
+  const posts = page.posts;
   view().innerHTML = `
     <div class="cathead"><h2>${esc(cat.name)} ${kindTag(cat.kind)}</h2>
       <span class="by">${cat.kind === 'stray' ? 'Found' : 'Owned'} by ${esc(cat.owner)} · ${cat.photos} post${cat.photos === 1 ? '' : 's'}</span>
@@ -491,6 +541,7 @@ async function viewCat(id, seq) {
     <div id="posts">${posts.map((p, i) => postHtml(p, { showCat: false, i })).join('')}</div>`;
   if (cat.mine) document.getElementById('editCat').onclick = () => openEditCat(cat);
   bindPosts(document.getElementById('posts'), posts);
+  bindMore(document.getElementById('posts'), posts, catPath, page.next, { showCat: false });
 }
 
 /* ---------- dialogs ---------- */
@@ -518,11 +569,11 @@ async function openAdd() {
       <div class="previews" id="thumbs"></div>
     </div>
     <div class="hint">Up to ${MAX_IMAGES} photos, saved as ${IMG_SIZE}×${IMG_SIZE} squares so the feed stays uniform.</div>
-    <input name="catName" list="mycats" placeholder="Cat's name" maxlength="40" required autocomplete="off">
+    <input name="catName" list="mycats" placeholder="Cat's name" aria-label="Cat's name" maxlength="40" required autocomplete="off">
     <datalist id="mycats">${mine.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
     <select name="kind" aria-label="Pet or stray"><option value="pet">My pet</option><option value="stray">A stray I found</option></select>
     <div class="err" id="dErr" role="alert"></div>
-    <div class="row"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok" disabled>Post</button></div>`;
+    <div class="row pin"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok" disabled>Post</button></div>`;
 
   const items = []; let sel = 0;
   const okBtn = document.getElementById('ok'), err = document.getElementById('dErr');
@@ -601,9 +652,11 @@ async function openAdd() {
       await api('/api/photos', { method: 'POST', body: fd });
       members = await api('/api/members');
       closeAll(); if (location.hash === '#/' || location.hash === '') reload(); else location.hash = '#/';
-    } catch (e2) { err.textContent = e2.message; okBtn.disabled = false; okBtn.textContent = 'Post'; }
+    } catch (e2) { if (e2.status === 401) return sessionExpired(); err.textContent = e2.message; okBtn.disabled = false; okBtn.textContent = 'Post'; }
   };
-  dlg.oncancel = () => { items.forEach(i => i.bmp.close()); items.length = 0; };   // Esc key
+  const release = () => { items.forEach(i => i.bmp.close()); items.length = 0; };
+  dlg.oncancel = release;   // Esc key
+  dlg.onclose = release;    // any other close (e.g. session expiry); idempotent after closeAll
   dlg.showModal();
 }
 
@@ -618,7 +671,7 @@ function openEditCat(cat) {
   dlgForm.onsubmit = async e => {
     e.preventDefault();
     try { await api(`/api/cats/${cat.id}`, json('PATCH', Object.fromEntries(new FormData(dlgForm)))); dlg.close(); reload(); }
-    catch (err) { document.getElementById('dErr').textContent = err.message; }
+    catch (err) { if (err.status === 401) return sessionExpired(); document.getElementById('dErr').textContent = err.message; }
   };
   dlg.showModal();
 }

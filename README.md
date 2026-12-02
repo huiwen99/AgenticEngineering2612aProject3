@@ -42,4 +42,5 @@ Then share the URL and the invite code with your friends.
 ## Notes
 - Max members: `MAX_USERS` in `wrangler.toml`.
 - Photos: any common image format can be picked; the browser converts it to a 1080×1080 JPEG (animated GIFs become still images). They are served only to logged-in members.
+- Paging: `GET /api/photos` returns the newest 20 posts (`?limit=` 1-50). When more exist, the response has an `X-Next-Before` header; pass it back as `?before=<id>` for the next page. The feed and cat pages show a "Load more" button.
 - Not built (by design): comments, since the goal is to just look at cats.

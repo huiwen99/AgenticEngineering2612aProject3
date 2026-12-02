@@ -217,9 +217,17 @@ app.get('/api/photos', async (c) => {
   if (owner) { where.push('u.username = ?'); params.push(owner) }
   const cat = parseInt(c.req.query('cat') ?? '')
   if (Number.isInteger(cat)) { where.push('c.id = ?'); params.push(cat) }
-  const sql = `${POST_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.created_at DESC, p.id DESC LIMIT 200`
-  const { results } = await c.env.DB.prepare(sql).bind(...params).all<any>()
-  return c.json(results.map((r) => serializePost(r, me.id)))
+  // Cursor pagination: newest first; `before` is the id of the last post already seen (ids only grow, so id order = feed order).
+  const before = parseInt(c.req.query('before') ?? '')
+  if (Number.isInteger(before) && before > 0) { where.push('p.id < ?'); params.push(before) }
+  const limitQ = parseInt(c.req.query('limit') ?? '')
+  const limit = Number.isInteger(limitQ) ? Math.min(Math.max(limitQ, 1), 50) : 20
+  const sql = `${POST_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`
+  const { results } = await c.env.DB.prepare(sql).bind(...params, limit + 1).all<any>()
+  // We fetched one extra row only to learn whether another page exists; X-Next-Before is the cursor for it.
+  const page = results.slice(0, limit)
+  if (results.length > limit) c.header('X-Next-Before', String(page[page.length - 1].id))
+  return c.json(page.map((r) => serializePost(r, me.id)))
 })
 
 // Cat of the week: the post from the last 7 days with the most reactions.
