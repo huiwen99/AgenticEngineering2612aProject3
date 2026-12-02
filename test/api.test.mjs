@@ -195,3 +195,30 @@ test('renaming a cat without a kind keeps its kind', async () => {
   cat = await (await app.call(`/api/cats/${p.catId}`, {}, a)).json()
   assert.equal(cat.kind, 'pet')
 })
+
+test('deleting a post still succeeds when R2 cleanup fails after the DB commit', async () => {
+  const app = await makeApp()
+  const { cookie: a } = await app.register('alice')
+  const p = await (await upload(app, a, { files: [jpg()] })).json()
+  app.env.PHOTOS.delete = async () => { throw new Error('r2 down') }
+  const errors = console.error
+  console.error = () => {}
+  try {
+    assert.equal((await app.call(`/api/photos/${p.id}`, { method: 'DELETE' }, a)).status, 200)
+  } finally { console.error = errors }
+  assert.equal(app.env.DB.raw.prepare('SELECT COUNT(*) n FROM photos').get().n, 0)
+  assert.equal((await app.call(`/api/photos/${p.id}`, { method: 'DELETE' }, a)).status, 404)
+})
+
+test('failed R2 upload leaves no objects or rows behind', async () => {
+  const app = await makeApp()
+  const { cookie: a } = await app.register('alice')
+  const put = app.env.PHOTOS.put
+  let n = 0
+  app.env.PHOTOS.put = async (...x) => { if (++n === 2) throw new Error('r2'); return put(...x) }
+  const errors = console.error
+  console.error = () => {}
+  try { assert.equal((await upload(app, a, { files: [jpg(), jpg()] })).status, 500) } finally { console.error = errors }
+  assert.equal(app.env.PHOTOS.store.size, 0)
+  assert.equal(app.env.DB.raw.prepare('SELECT COUNT(*) n FROM cats').get().n, 0)
+})
