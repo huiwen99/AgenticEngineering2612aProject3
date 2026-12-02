@@ -648,7 +648,10 @@ function openAccount() {
     try {
       await api('/api/account/delete', json('POST', { password: dlgForm.querySelector('[name=password]').value }));
       dlg.close(); me = null; location.hash = ''; renderAuth();
-    } catch (err) { document.getElementById('dErr').textContent = err.message; }
+    } catch (err) {
+      if (err.status === 401) { dlg.close(); me = null; location.hash = ''; renderAuth(); }   // session expired
+      else document.getElementById('dErr').textContent = err.message;
+    }
   };
   dlg.showModal();
 }
