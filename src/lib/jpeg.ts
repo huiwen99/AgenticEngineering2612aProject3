@@ -1,4 +1,4 @@
-// Pure JPEG helpers shared by the Worker (src/index.ts) and the backfill script (scripts/strip-legacy-metadata.mjs,
+// Pure JPEG helpers shared by the Worker (src/routes/photos.ts) and the backfill script (scripts/strip-legacy-metadata.mjs,
 // which imports this file directly via Node's built-in type stripping). Keep this file to erasable TypeScript syntax.
 
 export function jpegSize(input: ArrayBuffer | Uint8Array): { w: number; h: number } | null {
