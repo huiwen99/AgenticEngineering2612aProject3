@@ -14,8 +14,11 @@ type Vars = { user: User }
 const app = new Hono<{ Bindings: Env; Variables: Vars }>()
 
 const ALLOWED_EMOJI = ['❤️', '😻', '😹', '🐾', '😿']
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
-const MAX_BYTES = 8 * 1024 * 1024
+// Every uploaded photo must be a square JPEG of exactly IMG_SIZE px. The browser
+// resizes/crops before upload; the server verifies so the rule can't be bypassed.
+const IMG_SIZE = 1080
+const MAX_IMAGES = 5
+const MAX_BYTES = 1_500_000
 const SESSION_DAYS = 30
 
 // ---------- crypto helpers ----------
@@ -112,77 +115,189 @@ app.use('/api/*', async (c, next) => {
 
 app.get('/api/me', (c) => c.json(c.get('user')))
 
-// ---------- photos ----------
+// ---------- helpers ----------
+function jpegSize(buf: ArrayBuffer): { w: number; h: number } | null {
+  const v = new DataView(buf)
+  const len = v.byteLength
+  if (len < 4 || v.getUint16(0) !== 0xffd8) return null
+  let i = 2
+  while (i + 9 < len) {
+    if (v.getUint8(i) !== 0xff) { i++; continue }
+    const m = v.getUint8(i + 1)
+    if (m === 0xff) { i++; continue }
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue }
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      return { h: v.getUint16(i + 5), w: v.getUint16(i + 7) }
+    }
+    i += 2 + v.getUint16(i + 2)
+  }
+  return null
+}
+
+const POST_SELECT = `
+  SELECT p.id, p.created_at, p.user_id, u.username, c.id AS cat_id, c.name AS cat_name, c.kind,
+    (SELECT json_group_array(id) FROM (SELECT id FROM photo_images WHERE photo_id = p.id ORDER BY position)) AS images,
+    (SELECT json_group_object(emoji, n) FROM (SELECT emoji, COUNT(*) AS n FROM reactions WHERE photo_id = p.id GROUP BY emoji)) AS reactions,
+    (SELECT COUNT(*) FROM reactions WHERE photo_id = p.id) AS total,
+    (SELECT emoji FROM reactions WHERE photo_id = p.id AND user_id = ?) AS my_reaction
+  FROM photos p JOIN users u ON u.id = p.user_id JOIN cats c ON c.id = p.cat_id`
+
+function serializePost(p: any, meId: number) {
+  return {
+    id: p.id, createdAt: p.created_at, owner: p.username, mine: p.user_id === meId,
+    cat: { id: p.cat_id, name: p.cat_name, kind: p.kind },
+    images: JSON.parse(p.images) as number[],
+    reactions: JSON.parse(p.reactions) as Record<string, number>,
+    total: p.total, myReaction: p.my_reaction,
+  }
+}
+
+// ---------- members ----------
+app.get('/api/members', async (c) => {
+  const { results } = await c.env.DB.prepare('SELECT username FROM users ORDER BY username').all<{ username: string }>()
+  return c.json(results.map((r) => r.username))
+})
+
+// ---------- cats ----------
+const CAT_SELECT = `
+  SELECT * FROM (
+    SELECT c.id, c.name, c.kind, c.user_id, u.username AS owner,
+      (SELECT COUNT(*) FROM photos WHERE cat_id = c.id) AS photos,
+      (SELECT MAX(created_at) FROM photos WHERE cat_id = c.id) AS last_at,
+      (SELECT pi.id FROM photo_images pi JOIN photos p ON p.id = pi.photo_id WHERE p.cat_id = c.id
+         ORDER BY p.created_at DESC, p.id DESC, pi.position LIMIT 1) AS cover
+    FROM cats c JOIN users u ON u.id = c.user_id
+  ) WHERE photos > 0`
+
+const serializeCat = (r: any, meId: number) => ({
+  id: r.id, name: r.name, kind: r.kind, owner: r.owner, mine: r.user_id === meId, photos: r.photos, cover: r.cover,
+})
+
+app.get('/api/cats', async (c) => {
+  const me = c.get('user')
+  const { results } = await c.env.DB.prepare(`${CAT_SELECT} ORDER BY last_at DESC`).all<any>()
+  return c.json(results.map((r) => serializeCat(r, me.id)))
+})
+
+app.get('/api/cats/:id', async (c) => {
+  const row = await c.env.DB.prepare(`${CAT_SELECT} AND id = ?`).bind(c.req.param('id')).first<any>()
+  if (!row) return c.json({ error: 'Cat not found' }, 404)
+  return c.json(serializeCat(row, c.get('user').id))
+})
+
+app.patch('/api/cats/:id', async (c) => {
+  const me = c.get('user')
+  const body = await c.req.json().catch(() => null)
+  const name = String(body?.name ?? '').trim().slice(0, 40)
+  const kind = body?.kind === 'stray' ? 'stray' : 'pet'
+  if (!name) return c.json({ error: "Please give the cat a name" }, 400)
+  try {
+    const res = await c.env.DB.prepare('UPDATE cats SET name = ?, kind = ? WHERE id = ? AND user_id = ?')
+      .bind(name, kind, c.req.param('id'), me.id).run()
+    if (!res.meta.changes) return c.json({ error: 'Not found or not yours' }, 404)
+    return c.json({ ok: true })
+  } catch (e: any) {
+    if (String(e?.message).includes('UNIQUE')) return c.json({ error: 'You already have a cat with that name' }, 409)
+    throw e
+  }
+})
+
+// ---------- photos (posts) ----------
 app.get('/api/photos', async (c) => {
   const me = c.get('user')
-  const { results } = await c.env.DB.prepare(
-    `SELECT p.id, p.cat_name, p.kind, p.created_at, p.user_id, u.username,
-            (SELECT emoji FROM reactions WHERE photo_id = p.id AND user_id = ?) AS my_reaction
-     FROM photos p JOIN users u ON u.id = p.user_id
-     ORDER BY p.created_at DESC, p.id DESC LIMIT 200`
-  ).bind(me.id).all<any>()
-  const { results: counts } = await c.env.DB.prepare(
-    'SELECT photo_id, emoji, COUNT(*) AS n FROM reactions GROUP BY photo_id, emoji'
-  ).all<any>()
-  const byPhoto = new Map<number, Record<string, number>>()
-  for (const r of counts) {
-    if (!byPhoto.has(r.photo_id)) byPhoto.set(r.photo_id, {})
-    byPhoto.get(r.photo_id)![r.emoji] = r.n
-  }
-  return c.json(results.map((p) => ({
-    id: p.id, catName: p.cat_name, kind: p.kind, createdAt: p.created_at,
-    owner: p.username, mine: p.user_id === me.id,
-    reactions: byPhoto.get(p.id) ?? {}, myReaction: p.my_reaction,
-  })))
+  const where: string[] = []
+  const params: unknown[] = [me.id]
+  const kind = c.req.query('kind')
+  if (kind === 'pet' || kind === 'stray') { where.push('c.kind = ?'); params.push(kind) }
+  const owner = c.req.query('owner')
+  if (owner) { where.push('u.username = ?'); params.push(owner) }
+  const cat = parseInt(c.req.query('cat') ?? '')
+  if (Number.isInteger(cat)) { where.push('c.id = ?'); params.push(cat) }
+  const sql = `${POST_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.created_at DESC, p.id DESC LIMIT 200`
+  const { results } = await c.env.DB.prepare(sql).bind(...params).all<any>()
+  return c.json(results.map((r) => serializePost(r, me.id)))
+})
+
+// Cat of the week: the post from the last 7 days with the most reactions.
+app.get('/api/featured', async (c) => {
+  const me = c.get('user')
+  const row = await c.env.DB.prepare(
+    `SELECT * FROM (${POST_SELECT} WHERE p.created_at >= datetime('now', '-7 days'))
+     WHERE total > 0 ORDER BY total DESC, created_at DESC, id DESC LIMIT 1`
+  ).bind(me.id).first<any>()
+  return c.json(row ? serializePost(row, me.id) : null)
 })
 
 app.post('/api/photos', async (c) => {
   const me = c.get('user')
   const form = await c.req.formData().catch(() => null)
-  const file = form?.get('photo')
-  if (!(file instanceof File)) return c.json({ error: 'Please choose a photo' }, 400)
-  if (!ALLOWED_TYPES.includes(file.type)) return c.json({ error: 'Only JPEG, PNG, WebP or GIF photos' }, 400)
-  if (file.size > MAX_BYTES) return c.json({ error: 'Photo is too large (max 8 MB)' }, 400)
-  const catName = String(form!.get('catName') ?? '').trim().slice(0, 40)
-  const kind = form!.get('kind') === 'stray' ? 'stray' : 'pet'
-  const key = `${me.id}/${crypto.randomUUID()}`
-  await c.env.PHOTOS.put(key, file.stream(), { httpMetadata: { contentType: file.type } })
-  const res = await c.env.DB.prepare(
-    'INSERT INTO photos (user_id, r2_key, content_type, cat_name, kind) VALUES (?, ?, ?, ?, ?)'
-  ).bind(me.id, key, file.type, catName, kind).run()
-  return c.json({ id: res.meta.last_row_id }, 201)
+  if (!form) return c.json({ error: 'Bad upload' }, 400)
+  const files = form.getAll('photo').filter((f): f is File => typeof f !== 'string')
+  if (!files.length) return c.json({ error: 'Please choose at least one photo' }, 400)
+  if (files.length > MAX_IMAGES) return c.json({ error: `At most ${MAX_IMAGES} photos per post` }, 400)
+  const catName = String(form.get('catName') ?? '').trim().slice(0, 40)
+  if (!catName) return c.json({ error: "Please give the cat a name" }, 400)
+  const kind = form.get('kind') === 'stray' ? 'stray' : 'pet'
+
+  const buffers: ArrayBuffer[] = []
+  for (const f of files) {
+    if (f.type !== 'image/jpeg') return c.json({ error: 'Photos must be JPEG' }, 400)
+    if (f.size > MAX_BYTES) return c.json({ error: 'Photo is too large' }, 400)
+    const buf = await f.arrayBuffer()
+    const dim = jpegSize(buf)
+    if (!dim || dim.w !== IMG_SIZE || dim.h !== IMG_SIZE) {
+      return c.json({ error: `Photos must be exactly ${IMG_SIZE}×${IMG_SIZE}px` }, 400)
+    }
+    buffers.push(buf)
+  }
+
+  const keys = buffers.map(() => `${me.id}/${crypto.randomUUID()}`)
+  await Promise.all(buffers.map((b, i) => c.env.PHOTOS.put(keys[i], b, { httpMetadata: { contentType: 'image/jpeg' } })))
+  let photoId: number | null = null
+  try {
+    // Find or create this member's cat by name (existing cat keeps its kind).
+    await c.env.DB.prepare('INSERT INTO cats (user_id, name, kind) VALUES (?, ?, ?) ON CONFLICT(user_id, name) DO NOTHING')
+      .bind(me.id, catName, kind).run()
+    const cat = await c.env.DB.prepare('SELECT id FROM cats WHERE user_id = ? AND name = ?').bind(me.id, catName).first<{ id: number }>()
+    const res = await c.env.DB.prepare('INSERT INTO photos (user_id, cat_id, r2_key, content_type) VALUES (?, ?, ?, ?)')
+      .bind(me.id, cat!.id, keys[0], 'image/jpeg').run()
+    photoId = res.meta.last_row_id as number
+    await c.env.DB.batch(keys.map((k, i) =>
+      c.env.DB.prepare('INSERT INTO photo_images (photo_id, r2_key, content_type, position) VALUES (?, ?, ?, ?)')
+        .bind(photoId, k, 'image/jpeg', i)))
+    return c.json({ id: photoId, catId: cat!.id }, 201)
+  } catch (e) {
+    await c.env.PHOTOS.delete(keys)
+    if (photoId) await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(photoId).run()
+    throw e
+  }
 })
 
-app.get('/api/photos/:id/image', async (c) => {
-  const row = await c.env.DB.prepare('SELECT r2_key, content_type FROM photos WHERE id = ?')
+app.get('/api/images/:id', async (c) => {
+  const row = await c.env.DB.prepare('SELECT r2_key, content_type FROM photo_images WHERE id = ?')
     .bind(c.req.param('id')).first<{ r2_key: string; content_type: string }>()
   if (!row) return c.json({ error: 'Not found' }, 404)
   const obj = await c.env.PHOTOS.get(row.r2_key)
   if (!obj) return c.json({ error: 'Not found' }, 404)
   return new Response(obj.body, {
-    headers: { 'Content-Type': row.content_type, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' },
+    headers: { 'Content-Type': row.content_type, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' },
   })
-})
-
-app.patch('/api/photos/:id', async (c) => {
-  const me = c.get('user')
-  const body = await c.req.json().catch(() => null)
-  const catName = String(body?.catName ?? '').trim().slice(0, 40)
-  const kind = body?.kind === 'stray' ? 'stray' : 'pet'
-  const res = await c.env.DB.prepare('UPDATE photos SET cat_name = ?, kind = ? WHERE id = ? AND user_id = ?')
-    .bind(catName, kind, c.req.param('id'), me.id).run()
-  if (!res.meta.changes) return c.json({ error: 'Not found or not yours' }, 404)
-  return c.json({ ok: true })
 })
 
 app.delete('/api/photos/:id', async (c) => {
   const me = c.get('user')
-  const row = await c.env.DB.prepare('SELECT r2_key FROM photos WHERE id = ? AND user_id = ?')
-    .bind(c.req.param('id'), me.id).first<{ r2_key: string }>()
-  if (!row) return c.json({ error: 'Not found or not yours' }, 404)
-  await c.env.DB.prepare('DELETE FROM reactions WHERE photo_id = ?').bind(c.req.param('id')).run()
-  await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(c.req.param('id')).run()
-  await c.env.PHOTOS.delete(row.r2_key)
+  const id = c.req.param('id')
+  const post = await c.env.DB.prepare('SELECT cat_id FROM photos WHERE id = ? AND user_id = ?').bind(id, me.id).first<{ cat_id: number }>()
+  if (!post) return c.json({ error: 'Not found or not yours' }, 404)
+  const { results } = await c.env.DB.prepare('SELECT r2_key FROM photo_images WHERE photo_id = ?').bind(id).all<{ r2_key: string }>()
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM reactions WHERE photo_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM photo_images WHERE photo_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id),
+    // Remove the cat too once its last photo is gone.
+    c.env.DB.prepare('DELETE FROM cats WHERE id = ? AND NOT EXISTS (SELECT 1 FROM photos WHERE cat_id = ?)').bind(post.cat_id, post.cat_id),
+  ])
+  await c.env.PHOTOS.delete(results.map((r) => r.r2_key))
   return c.json({ ok: true })
 })
 

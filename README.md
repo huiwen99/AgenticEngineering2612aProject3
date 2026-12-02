@@ -7,13 +7,22 @@ A private photo-sharing app for a group of up to 10 friends who love cats. Scrol
 ## Features
 - Login with sessions (PBKDF2-hashed passwords, httpOnly cookie)
 - Joining requires a shared **invite code**; registration closes at **10 members** (enforced atomically in the database)
-- Create / read / update / delete photos (edit name and pet-or-stray, delete your own only)
+- **Uniform photos:** every upload becomes a 1080×1080 square JPEG, cropped in the browser before upload. Photos start centered and you can **drag each one to choose what part is kept**. The server rejects anything that isn't exactly 1080×1080 (this also keeps R2 storage small)
+- **Multiple photos per post:** up to 5, shown as a swipeable carousel
+- **Cat pages:** each cat has its own page with all its posts; posting under the same name adds to the same cat
+- **Filters:** All / Pets / Strays, plus a per-friend filter, on both the Feed and the Cats grid
+- **Cat of the week:** the post from the last 7 days with the most reactions is pinned at the top of the feed
+- Create / read / update / delete: add posts, rename a cat or switch pet/stray, delete your own posts (a cat disappears with its last post)
 - Reactions: ❤️ 😻 😹 🐾 😿, one per person per photo (tap again to remove, tap another to change)
+
+## Look and feel
+A "cozy scrapbook": photos are prints taped onto sage dot-paper, with marker-pen captions and one tomato-red accent. A button in the header cycles the theme: Auto (follows your device, the default), Light or Dark. Each person's choice is remembered in their own browser. Motion is switched off for people who prefer reduced motion.
+Fonts are self-hosted in `public/fonts/` (Shantell Sans for names and headings, Figtree for the interface). Both are open-source under the SIL Open Font License, and nothing is loaded from Google at runtime. Product context for design work lives in `PRODUCT.md`.
 
 ## Run locally
 ```bash
 npm install
-npm run db:migrate:local
+npm run db:migrate:local   # applies all migrations in /migrations
 npm run dev            # http://localhost:8787
 ```
 Local invite code is in `.dev.vars` (`INVITE_CODE`). Change it to whatever you like.
@@ -31,5 +40,5 @@ Then share the URL and the invite code with your friends.
 
 ## Notes
 - Max members: `MAX_USERS` in `wrangler.toml`.
-- Photos: JPEG/PNG/WebP/GIF, up to 8 MB. They are served only to logged-in members.
+- Photos: any common image format can be picked; the browser converts it to a 1080×1080 JPEG (animated GIFs become still images). They are served only to logged-in members.
 - Not built (by design): comments, since the goal is to just look at cats.
