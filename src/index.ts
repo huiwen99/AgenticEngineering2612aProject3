@@ -57,9 +57,21 @@ async function pruneSessions(db: D1Database) {
   await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(new Date().toISOString()).run()
 }
 
-// Remove a member completely: DB rows in one atomic batch (children first), then their R2 objects.
-// R2 keys are `${userId}/<uuid>`, so listing by prefix also catches uploads that raced with the deletion.
+// R2 keys are `${userId}/<uuid>`, so a prefix listing finds all of a member's photos. Idempotent and retryable.
+async function purgeMemberPhotos(env: Env, userId: number) {
+  let cursor: string | undefined
+  do {
+    const page = await env.PHOTOS.list({ prefix: `${userId}/`, cursor, limit: 1000 })
+    if (page.objects.length) await env.PHOTOS.delete(page.objects.map((o) => o.key))
+    cursor = page.truncated ? page.cursor : undefined
+  } while (cursor)
+}
+
+// Remove a member completely. Photos go first: if R2 fails we throw and the account stays intact, so the
+// member/admin can simply retry. Then the DB rows go in one atomic batch (children first), then R2 is purged
+// once more to catch an upload that raced with the deletion (after the batch, new uploads fail the user FK).
 async function deleteMember(env: Env, userId: number) {
+  await purgeMemberPhotos(env, userId)
   await env.DB.batch([
     env.DB.prepare('DELETE FROM reactions WHERE user_id = ? OR photo_id IN (SELECT id FROM photos WHERE user_id = ?)').bind(userId, userId),
     env.DB.prepare('DELETE FROM photo_images WHERE photo_id IN (SELECT id FROM photos WHERE user_id = ?)').bind(userId),
@@ -68,12 +80,7 @@ async function deleteMember(env: Env, userId: number) {
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(userId),
   ])
-  let cursor: string | undefined
-  do {
-    const page = await env.PHOTOS.list({ prefix: `${userId}/`, cursor, limit: 1000 })
-    if (page.objects.length) await env.PHOTOS.delete(page.objects.map((o) => o.key))
-    cursor = page.truncated ? page.cursor : undefined
-  } while (cursor)
+  await purgeMemberPhotos(env, userId).catch((e) => console.error('race cleanup of R2 failed for user', userId, e))
 }
 
 // ---------- auth ----------
@@ -129,6 +136,8 @@ app.post('/api/logout', async (c) => {
 })
 
 // Admin removal of a member. Not session based: gated by the ADMIN_TOKEN secret (disabled when unset).
+// Registered BEFORE the session middleware below and never calls next(), so it is the only route that skips it;
+// the middleware's allow-list stays an exact-path list.
 // usage: curl -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" https://<host>/api/admin/members/<username>
 app.delete('/api/admin/members/:username', async (c) => {
   const expected = c.env.ADMIN_TOKEN
@@ -138,11 +147,12 @@ app.delete('/api/admin/members/:username', async (c) => {
   const row = await c.env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(c.req.param('username')).first<{ id: number }>()
   if (!row) return c.json({ error: 'No such member' }, 404)
   await deleteMember(c.env, row.id)
+  console.log(`AUDIT admin removed member id=${row.id} username=${c.req.param('username')}`)
   return c.json({ ok: true })
 })
 
 app.use('/api/*', async (c, next) => {
-  if (['/api/register', '/api/login', '/api/logout'].includes(c.req.path) || c.req.path.startsWith('/api/admin/')) return next()
+  if (['/api/register', '/api/login', '/api/logout'].includes(c.req.path)) return next()
   const token = getCookie(c, 'session')
   const user = token
     ? await c.env.DB.prepare(

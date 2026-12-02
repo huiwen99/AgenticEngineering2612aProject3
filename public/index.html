@@ -211,7 +211,8 @@
   @media (max-width:520px) {
     header { padding:10px 12px; }
     header nav { order:3; flex-basis:100%; }
-    .who { display:none; }
+    .who, #out { display:none; }   /* Log out lives in the Account dialog on phones */
+    #acct { min-height:40px; }
     main { padding-top:20px; }
     .cathead h2 { font-size:1.8rem; }
   }
@@ -627,15 +628,20 @@ function openEditCat(cat) {
 function openAccount() {
   dlgForm.innerHTML = `<h3>Account</h3>
     <div class="hint">Signed in as ${esc(me.username)}.</div>
-    <button type="button" id="outAll">Log out everywhere</button>
+    <div class="row" style="justify-content:flex-start"><button type="button" id="outHere">Log out</button><button type="button" id="outAll">Log out everywhere</button></div>
     <hr style="width:100%;border:0;border-top:1.5px dashed var(--ink-2);opacity:.4">
     <div class="hint">Leaving deletes your cats, posts, photos and reactions for good, and frees your seat.</div>
     <input type="password" name="password" placeholder="Your password" autocomplete="current-password" aria-label="Your password">
     <div class="err" id="dErr" role="alert"></div>
     <div class="row"><button type="button" id="cancel">Close</button><button type="button" class="primary" id="delAcct">Delete my account</button></div>`;
   document.getElementById('cancel').onclick = () => dlg.close();
+  document.getElementById('outHere').onclick = () => { dlg.close(); document.getElementById('out').click(); };
   document.getElementById('outAll').onclick = async () => {
-    await api('/api/logout-all', {method:'POST'}); dlg.close(); me = null; location.hash = ''; renderAuth();
+    try { await api('/api/logout-all', {method:'POST'}); dlg.close(); me = null; location.hash = ''; renderAuth(); }
+    catch (err) {
+      if (err.status === 401) { dlg.close(); me = null; location.hash = ''; renderAuth(); }
+      else document.getElementById('dErr').textContent = err.message;
+    }
   };
   document.getElementById('delAcct').onclick = async () => {
     if (!confirm('Delete your account and everything you posted? This cannot be undone.')) return;
