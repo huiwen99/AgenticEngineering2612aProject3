@@ -262,6 +262,41 @@ function jpegSize(buf: ArrayBuffer): { w: number; h: number } | null {
   return null
 }
 
+// Privacy: copy a JPEG keeping only the image itself. Drops APP1-APP15 (EXIF/GPS, XMP, ICC, ...), COM
+// comments and any bytes after EOI; keeps APP0/JFIF and all structural segments. Returns null if malformed.
+function stripJpegMetadata(buf: ArrayBuffer): Uint8Array | null {
+  const b = new Uint8Array(buf)
+  const n = b.length
+  if (n < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null
+  const parts: Uint8Array[] = [b.subarray(0, 2)]
+  let i = 2
+  while (i + 1 < n) {
+    if (b[i] !== 0xff) return null
+    const m = b[i + 1]
+    if (m === 0xff) { i++; continue } // fill byte
+    if (m === 0xd9) { parts.push(b.subarray(i, i + 2)); return concat(parts) } // EOI: drop the rest
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) { parts.push(b.subarray(i, i + 2)); i += 2; continue }
+    if (i + 4 > n) return null
+    const segEnd = i + 2 + ((b[i + 2] << 8) | b[i + 3])
+    if (segEnd > n || segEnd < i + 4) return null
+    if (m < 0xe1 || (m > 0xef && m !== 0xfe)) parts.push(b.subarray(i, segEnd)) // keep all but APP1-15 and COM
+    i = segEnd
+    if (m === 0xda) { // SOS: entropy-coded data runs until the next real marker (not 0xFF00 or RSTn)
+      const start = i
+      while (i + 1 < n && !(b[i] === 0xff && b[i + 1] !== 0x00 && !(b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7))) i++
+      if (i + 1 >= n) return null
+      parts.push(b.subarray(start, i))
+    }
+  }
+  return null // no EOI
+}
+function concat(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0))
+  let o = 0
+  for (const p of parts) { out.set(p, o); o += p.length }
+  return out
+}
+
 const POST_SELECT = `
   SELECT p.id, p.created_at, p.user_id, u.username, c.id AS cat_id, c.name AS cat_name, c.kind,
     (SELECT json_group_array(id) FROM (SELECT id FROM photo_images WHERE photo_id = p.id ORDER BY position)) AS images,
@@ -379,7 +414,9 @@ app.post('/api/photos', async (c) => {
   for (const f of files) {
     if (f.type !== 'image/jpeg') return c.json({ error: 'Photos must be JPEG' }, 400)
     if (f.size > MAX_BYTES) return c.json({ error: 'Photo is too large' }, 400)
-    const buf = await f.arrayBuffer()
+    const clean = stripJpegMetadata(await f.arrayBuffer())
+    if (!clean) return c.json({ error: 'Photos must be valid JPEG files' }, 400)
+    const buf = clean.buffer as ArrayBuffer
     const dim = jpegSize(buf)
     if (!dim || dim.w !== IMG_SIZE || dim.h !== IMG_SIZE) {
       return c.json({ error: `Photos must be exactly ${IMG_SIZE}×${IMG_SIZE}px` }, 400)
