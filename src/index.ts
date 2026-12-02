@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 
 type Env = {
@@ -83,6 +83,43 @@ async function deleteMember(env: Env, userId: number) {
   await purgeMemberPhotos(env, userId).catch((e) => console.error('race cleanup of R2 failed for user', userId, e))
 }
 
+// ---------- brute-force throttle ----------
+// Failed attempts are counted in D1 per key. After `limit` failures inside ATTEMPT_WINDOW_MS the key is
+// locked with doubling backoff (30s, 60s, ... capped at 15 min). Locks are always temporary. The
+// per-username key includes the client IP, so an outsider can only lock out their own IP, never a
+// member who logs in from elsewhere. A per-IP key (higher limit) catches password spraying.
+const ATTEMPT_WINDOW_MS = 3600_000
+const MAX_LOCK_S = 900
+type Ctx = Context<{ Bindings: Env; Variables: Vars }>
+const clientIp = (c: Ctx) => (c.req.header('CF-Connecting-IP') ?? 'local').slice(0, 64)
+
+async function lockedFor(c: Ctx, keys: string[]): Promise<number> {
+  const row = await c.env.DB.prepare(
+    `SELECT MAX(locked_until) AS until FROM login_attempts WHERE key IN (${keys.map(() => '?').join(',')})`
+  ).bind(...keys).first<{ until: number | null }>()
+  const left = (row?.until ?? 0) - Date.now()
+  return left > 0 ? Math.ceil(left / 1000) : 0
+}
+// One atomic upsert: bumps the counter (restarting it after a quiet window) and sets locked_until.
+function failureStmt(c: Ctx, key: string, limit: number) {
+  const nf = 'CASE WHEN updated_at < ?3 THEN 1 ELSE failures + 1 END'
+  const lock = (n: string) =>
+    `CASE WHEN ${n} >= ?4 THEN ?2 + MIN(30 * (1 << MIN(${n} - ?4, 10)), ${MAX_LOCK_S}) * 1000 ELSE 0 END`
+  const now = Date.now()
+  return c.env.DB.prepare(
+    `INSERT INTO login_attempts (key, failures, updated_at, locked_until) VALUES (?1, 1, ?2, ${lock('1')})
+     ON CONFLICT(key) DO UPDATE SET failures = ${nf}, locked_until = ${lock(`(${nf})`)}, updated_at = ?2`
+  ).bind(key, now, now - ATTEMPT_WINDOW_MS, limit)
+}
+// Opportunistic prune so the table can't grow forever.
+const pruneStmt = (c: Ctx) =>
+  c.env.DB.prepare('DELETE FROM login_attempts WHERE updated_at < ? AND locked_until < ?')
+    .bind(Date.now() - ATTEMPT_WINDOW_MS, Date.now())
+const tooMany = (c: Ctx, secs: number) => {
+  c.header('Retry-After', String(secs))
+  return c.json({ error: 'Too many attempts. Please try again later.' }, 429)
+}
+
 // ---------- auth ----------
 app.post('/api/register', async (c) => {
   const body = await c.req.json().catch(() => null)
@@ -93,7 +130,14 @@ app.post('/api/register', async (c) => {
     console.error('INVITE_CODE is not configured: copy .dev.vars.example to .dev.vars (local) or run `wrangler secret put INVITE_CODE` (deployed)')
     return c.json({ error: 'Server setup incomplete: the invite code is not configured. Ask the site owner to fix this.' }, 500)
   }
-  if (!timingSafeEqual(invite, c.env.INVITE_CODE)) return c.json({ error: 'Wrong invite code' }, 403)
+  const ipKey = `register-ip:${clientIp(c)}`
+  const wait = await lockedFor(c, [ipKey])
+  if (wait) return tooMany(c, wait)
+  // Compare fixed-length digests so neither timing nor early exit reveals the code's length.
+  if (!timingSafeEqual(await sha256(invite), await sha256(c.env.INVITE_CODE))) {
+    await c.env.DB.batch([failureStmt(c, ipKey, 5), pruneStmt(c)])
+    return c.json({ error: 'Wrong invite code' }, 403)
+  }
   if (!/^[A-Za-z0-9_]{2,20}$/.test(username)) return c.json({ error: 'Username: 2-20 letters, numbers or _' }, 400)
   if (password.length < 8) return c.json({ error: 'Password must be at least 8 characters' }, 400)
 
@@ -118,11 +162,24 @@ app.post('/api/login', async (c) => {
   const body = await c.req.json().catch(() => null)
   const username = String(body?.username ?? '').trim()
   const password = String(body?.password ?? '')
+  const ipKey = `login-ip:${clientIp(c)}`
+  const userKey = `login-user:${clientIp(c)}:${username.toLowerCase().slice(0, 64)}`
+  const wait = await lockedFor(c, [ipKey, userKey])
+  if (wait) return tooMany(c, wait)
   const row = await c.env.DB.prepare('SELECT id, username, password_hash, salt FROM users WHERE username = ?')
     .bind(username).first<{ id: number; username: string; password_hash: string; salt: string }>()
   // Always do the hash work so timing doesn't reveal whether a username exists.
   const hash = await hashPassword(password, row?.salt ?? '00'.repeat(16))
-  if (!row || !timingSafeEqual(hash, row.password_hash)) return c.json({ error: 'Wrong username or password' }, 401)
+  if (!row || !timingSafeEqual(hash, row.password_hash)) {
+    // IP limit is higher: several friends may share one IP.
+    await c.env.DB.batch([failureStmt(c, userKey, 5), failureStmt(c, ipKey, 20), pruneStmt(c)])
+    return c.json({ error: 'Wrong username or password' }, 401)
+  }
+  // Success clears this username's counter and eases the IP's by one (typos on a shared Wi-Fi shouldn't add up).
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM login_attempts WHERE key = ?').bind(userKey),
+    c.env.DB.prepare('UPDATE login_attempts SET failures = MAX(failures - 1, 0) WHERE key = ?').bind(ipKey),
+  ])
   await pruneSessions(c.env.DB) // opportunistic cleanup; the daily cron does the same
   await startSession(c, row.id)
   return c.json({ id: row.id, username: row.username })
