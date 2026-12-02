@@ -39,6 +39,22 @@ npm run dev            # http://localhost:8787
 ```
 The local invite code is `INVITE_CODE` in `.dev.vars` (default `change-me`); change it to whatever you like. Without it, registration fails with a "server setup incomplete" error. Never commit `.dev.vars`.
 
+## Development
+Needs Node 22.18+ (`engines` in `package.json`).
+
+| Command | What it does |
+| --- | --- |
+| `npm run check` | typecheck + lint + format check (what CI runs) |
+| `npm run typecheck` | `tsc --noEmit` with TypeScript 7 |
+| `npm run lint` / `lint:fix` | ESLint (`eslint.config.js`): typed rules for `src` and `shared`, browser rules for `public/*.js` |
+| `npm run format` / `format:check` | Prettier (`.prettierrc`) write / verify |
+| `npm run test:jpeg` | unit tests for the JPEG stripper and backfill (no server needed) |
+| `npm run test:auth` | auth route checks against a running `npm run dev` |
+
+CI (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests) runs `npm ci`, `npm run check`, `npm run test:jpeg`, `npm run test:auth` and `npm run test:security` against a local `wrangler dev` (local D1/R2, no credentials), and `npx wrangler deploy --dry-run --outdir dist` (bundles the Worker, no Cloudflare credentials or deploy).
+
+Two TypeScript versions are installed on purpose: `typescript` (5.9) exists only because typescript-eslint needs the TypeScript JS API, which TypeScript 7 does not have; the project is type-checked with TypeScript 7 (`typescript-7`). Do not run `npx tsc`, use `npm run typecheck`.
+
 ## Deploy to Cloudflare
 ```bash
 npx wrangler login

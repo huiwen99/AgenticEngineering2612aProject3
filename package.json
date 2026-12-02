@@ -8,17 +8,29 @@
     "db:migrate:local": "wrangler d1 migrations apply cat-club-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply cat-club-db --remote",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
     "test:jpeg": "node scripts/test-jpeg.mjs && node scripts/test-backfill.mjs",
     "test:auth": "node scripts/test-auth-routes.mjs",
-    "test:security": "node scripts/test-security.mjs"
+    "test:security": "node scripts/test-security.mjs",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run typecheck && npm run lint && npm run format:check"
   },
   "dependencies": {
     "hono": "^4.13.23"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",
-    "typescript": "^7.0.2",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
+    "typescript": "~5.9.3",
+    "typescript-7": "npm:typescript@^7.0.2",
+    "typescript-eslint": "^8.74.0",
     "wrangler": "^4.170.0"
   },
   "engines": {

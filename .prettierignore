@@ -1,0 +1,10 @@
+node_modules
+.wrangler
+dist
+demo
+public/fonts
+.claude
+photo-backup-*
+migrations
+package-lock.json
+*.md

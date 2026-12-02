@@ -1,8 +1,15 @@
 import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
 import {
-  DEFAULT_MAX_USERS, LOGIN_IP_LIMIT, LOGIN_USER_LIMIT, MAX_THROTTLE_USERNAME_LENGTH, MIN_PASSWORD_LENGTH,
-  REGISTER_IP_LIMIT, SALT_BYTES, SESSION_COOKIE, USERNAME_PATTERN,
+  DEFAULT_MAX_USERS,
+  LOGIN_IP_LIMIT,
+  LOGIN_USER_LIMIT,
+  MAX_THROTTLE_USERNAME_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  REGISTER_IP_LIMIT,
+  SALT_BYTES,
+  SESSION_COOKIE,
+  USERNAME_PATTERN,
 } from '../config'
 import { clearSessionCookie, pruneSessions, requireAuth, startSession } from '../auth'
 import { DUMMY_SALT, hashPassword, randomHex, sha256, timingSafeEqual } from '../lib/crypto'
@@ -19,8 +26,13 @@ publicAuth.post('/register', async (c) => {
   const password = field(body, 'password')
   const invite = field(body, 'invite')
   if (!c.env.INVITE_CODE) {
-    console.error('INVITE_CODE is not configured: copy .dev.vars.example to .dev.vars (local) or run `wrangler secret put INVITE_CODE` (deployed)')
-    return c.json({ error: 'Server setup incomplete: the invite code is not configured. Ask the site owner to fix this.' }, 500)
+    console.error(
+      'INVITE_CODE is not configured: copy .dev.vars.example to .dev.vars (local) or run `wrangler secret put INVITE_CODE` (deployed)',
+    )
+    return c.json(
+      { error: 'Server setup incomplete: the invite code is not configured. Ask the site owner to fix this.' },
+      500,
+    )
   }
   const ipKey = `register-ip:${clientIp(c)}`
   const wait = await lockedFor(c, [ipKey])
@@ -39,10 +51,12 @@ publicAuth.post('/register', async (c) => {
   // Atomic cap: insert only if fewer than max users exist.
   try {
     const res = await c.env.DB.prepare(
-      'INSERT INTO users (username, password_hash, salt) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM users) < ?'
-    ).bind(username, hash, salt, max).run()
+      'INSERT INTO users (username, password_hash, salt) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM users) < ?',
+    )
+      .bind(username, hash, salt, max)
+      .run()
     if (!res.meta.changes) return c.json({ error: `The group is full (max ${max} members)` }, 403)
-    await startSession(c, res.meta.last_row_id as number)
+    await startSession(c, res.meta.last_row_id)
     return c.json({ id: res.meta.last_row_id, username })
   } catch (e) {
     if (isUniqueViolation(e)) return c.json({ error: 'Username already taken' }, 409)
@@ -59,12 +73,17 @@ publicAuth.post('/login', async (c) => {
   const wait = await lockedFor(c, [ipKey, userKey])
   if (wait) return tooMany(c, wait)
   const row = await c.env.DB.prepare('SELECT id, username, password_hash, salt FROM users WHERE username = ?')
-    .bind(username).first<LoginRow>()
+    .bind(username)
+    .first<LoginRow>()
   // Always do the hash work so timing doesn't reveal whether a username exists.
   const hash = await hashPassword(password, row?.salt ?? DUMMY_SALT)
   if (!row || !timingSafeEqual(hash, row.password_hash)) {
     // IP limit is higher: several friends may share one IP.
-    await c.env.DB.batch([failureStmt(c, userKey, LOGIN_USER_LIMIT), failureStmt(c, ipKey, LOGIN_IP_LIMIT), pruneStmt(c)])
+    await c.env.DB.batch([
+      failureStmt(c, userKey, LOGIN_USER_LIMIT),
+      failureStmt(c, ipKey, LOGIN_IP_LIMIT),
+      pruneStmt(c),
+    ])
     return c.json({ error: 'Wrong username or password' }, 401)
   }
   // Success clears this username's counter and eases the IP's by one (typos on a shared Wi-Fi shouldn't add up).
@@ -79,7 +98,10 @@ publicAuth.post('/login', async (c) => {
 
 publicAuth.post('/logout', async (c) => {
   const token = getCookie(c, SESSION_COOKIE)
-  if (token) await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(token)).run()
+  if (token)
+    await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?')
+      .bind(await sha256(token))
+      .run()
   clearSessionCookie(c)
   return c.json({ ok: true })
 })

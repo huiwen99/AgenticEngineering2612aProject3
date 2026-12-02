@@ -35,12 +35,14 @@ app.route('/api/images', images)
 // Anything else under /api (unknown paths, other methods) still answers 401 when logged out, 404 when logged in.
 app.all('/api/*', requireAuth)
 
-app.notFound((c) => c.req.path.startsWith('/api/') ? c.json({ error: 'Not found' }, 404) : c.env.ASSETS.fetch(c.req.raw))
+app.notFound((c) =>
+  c.req.path.startsWith('/api/') ? c.json({ error: 'Not found' }, 404) : c.env.ASSETS.fetch(c.req.raw),
+)
 
 export default {
   fetch: app.fetch,
   // Daily cron (see wrangler.toml): drop expired sessions.
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+  scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(pruneSessions(env.DB))
   },
 }
