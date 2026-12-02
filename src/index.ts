@@ -236,9 +236,16 @@ app.post('/api/logout-all', async (c) => {
 app.post('/api/account/delete', async (c) => {
   const me = c.get('user')
   const body = await c.req.json().catch(() => null)
+  // Same throttle as login: otherwise a stolen session cookie could guess the password here without limit.
+  const key = `account-delete:${me.id}`
+  const wait = await lockedFor(c, [key])
+  if (wait) return tooMany(c, wait)
   const row = await c.env.DB.prepare('SELECT password_hash, salt FROM users WHERE id = ?').bind(me.id).first<{ password_hash: string; salt: string }>()
   const hash = await hashPassword(String(body?.password ?? ''), row?.salt ?? '00'.repeat(16))
-  if (!row || !timingSafeEqual(hash, row.password_hash)) return c.json({ error: 'Wrong password' }, 403)
+  if (!row || !timingSafeEqual(hash, row.password_hash)) {
+    await c.env.DB.batch([failureStmt(c, key, 5), pruneStmt(c)])
+    return c.json({ error: 'Wrong password' }, 403)
+  }
   await deleteMember(c.env, me.id)
   deleteCookie(c, 'session', { path: '/' })
   return c.json({ ok: true })
