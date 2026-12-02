@@ -26,5 +26,17 @@ jobs:
       # typecheck (TypeScript 7), ESLint, Prettier
       - run: npm run check
       - run: npm run test:jpeg
+      # Route tests against the local Worker (miniflare: local D1/R2, no Cloudflare credentials).
+      - name: Route tests (local Worker)
+        env:
+          BASE_URL: http://localhost:8787
+        run: |
+          cp .dev.vars.example .dev.vars
+          npm run db:migrate:local
+          npx wrangler dev --port 8787 > wrangler-dev.log 2>&1 &
+          for i in $(seq 1 60); do curl -s -o /dev/null "$BASE_URL/api/me" && break; sleep 1; done
+          curl -s -o /dev/null "$BASE_URL/api/me" || { cat wrangler-dev.log; exit 1; }
+          npm run test:auth
+          npm run test:security
       # Bundles the Worker without deploying; needs no Cloudflare credentials.
       - run: npx wrangler deploy --dry-run --outdir dist
