@@ -114,7 +114,12 @@ function setHtml(el, html) { el.innerHTML = html; paintVars(el); }
 
 /* ---------- auth ---------- */
 async function init() {
-  try { me = await api('/api/me'); await loadSession(); route(); } catch { renderAuth(); }
+  try { me = await api('/api/me'); } catch { return renderAuth(); }
+  try { await loadSession(); route(); } catch (e) {
+    if (e.status === 401) { me = null; return renderAuth(); }
+    $app.innerHTML = `<div class="empty"><p>Couldn't load Cat Club.</p><button class="primary" id="retry">Tap to retry</button></div>`;
+    byId('retry').onclick = init;
+  }
 }
 function renderAuth() {
   $app.innerHTML = `
