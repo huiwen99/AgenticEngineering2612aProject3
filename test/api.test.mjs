@@ -195,3 +195,15 @@ test('renaming a cat without a kind keeps its kind', async () => {
   cat = await (await app.call(`/api/cats/${p.catId}`, {}, a)).json()
   assert.equal(cat.kind, 'pet')
 })
+
+test('account deletion throttles wrong-password guesses', async () => {
+  const app = await makeApp()
+  const { cookie } = await app.register('alice')
+  for (let i = 0; i < 5; i++) assert.equal((await app.json('POST', '/api/account/delete', { password: 'bad' + i }, cookie)).status, 403)
+  const locked = await app.json('POST', '/api/account/delete', { password: 'password123' }, cookie)
+  assert.equal(locked.status, 429) // even the right password is refused while locked
+  assert.ok(Number(locked.headers.get('retry-after')) > 0)
+  assert.equal(app.env.DB.raw.prepare('SELECT COUNT(*) n FROM users').get().n, 1)
+  app.env.DB.raw.exec('UPDATE login_attempts SET locked_until = 0') // lock expiry
+  assert.equal((await app.json('POST', '/api/account/delete', { password: 'password123' }, cookie)).status, 200)
+})
