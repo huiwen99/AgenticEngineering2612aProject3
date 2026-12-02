@@ -180,3 +180,18 @@ test('unknown routes: api JSON 404, others fall through to assets; cron prunes s
   await app.worker.scheduled({}, app.env, { waitUntil: (p) => p })
   assert.equal(app.env.DB.raw.prepare('SELECT COUNT(*) n FROM sessions').get().n, 0)
 })
+
+test('renaming a cat without a kind keeps its kind', async () => {
+  const app = await makeApp()
+  const { cookie: a } = await app.register('alice')
+  const p = await (await upload(app, a, { files: [jpg()], catName: 'Tom', kind: 'stray' })).json()
+  assert.equal((await app.json('PATCH', `/api/cats/${p.catId}`, { name: 'Tommy' }, a)).status, 200)
+  let cat = await (await app.call(`/api/cats/${p.catId}`, {}, a)).json()
+  assert.deepEqual([cat.name, cat.kind], ['Tommy', 'stray'])
+  await app.json('PATCH', `/api/cats/${p.catId}`, { name: 'Tommy', kind: 'pet' }, a)
+  cat = await (await app.call(`/api/cats/${p.catId}`, {}, a)).json()
+  assert.equal(cat.kind, 'pet')
+  await app.json('PATCH', `/api/cats/${p.catId}`, { name: 'Tommy', kind: 'bogus' }, a) // invalid kind is ignored
+  cat = await (await app.call(`/api/cats/${p.catId}`, {}, a)).json()
+  assert.equal(cat.kind, 'pet')
+})

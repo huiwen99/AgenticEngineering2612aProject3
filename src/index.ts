@@ -300,10 +300,11 @@ app.patch('/api/cats/:id', async (c) => {
   const me = c.get('user')
   const body = await c.req.json().catch(() => null)
   const name = String(body?.name ?? '').trim().slice(0, 40)
-  const kind = body?.kind === 'stray' ? 'stray' : 'pet'
+  // Only change the kind when the client sent a valid one; a rename alone must not flip a stray to a pet.
+  const kind = body?.kind === 'stray' || body?.kind === 'pet' ? body.kind : null
   if (!name) return c.json({ error: "Please give the cat a name" }, 400)
   try {
-    const res = await c.env.DB.prepare('UPDATE cats SET name = ?, kind = ? WHERE id = ? AND user_id = ?')
+    const res = await c.env.DB.prepare('UPDATE cats SET name = ?, kind = COALESCE(?, kind) WHERE id = ? AND user_id = ?')
       .bind(name, kind, c.req.param('id'), me.id).run()
     if (!res.meta.changes) return c.json({ error: 'Not found or not yours' }, 404)
     return c.json({ ok: true })
