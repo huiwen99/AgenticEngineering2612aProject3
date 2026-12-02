@@ -50,9 +50,14 @@ Then share the URL and the invite code with your friends.
 ## Notes
 - Max members: `MAX_USERS` in `wrangler.toml`.
 - Photos: any common image format can be picked; the browser converts it to a 1080×1080 JPEG (animated GIFs become still images). They are served only to logged-in members.
-<<<<<<< HEAD
 - Paging: `GET /api/photos` returns the newest 20 posts (`?limit=` 1-50). When more exist, the response has an `X-Next-Before` header; pass it back as `?before=<id>` for the next page. The feed and cat pages show a "Load more" button.
-=======
 - Brute-force protection: failed logins are throttled per client IP + username (5 failures) and per IP (20), and wrong invite codes per IP (5), using the `login_attempts` table (migration `0003`, so run `npm run db:migrate:remote` before deploying). Once over the limit, requests get HTTP 429 with a `Retry-After` header; the wait doubles from 30 s up to 15 min, and counters reset after an hour of quiet or a successful login.
->>>>>>> ca1077f (Throttle login/register with D1 failed-attempt counters; compare invite digests)
+- Privacy, photo metadata: the browser re-encodes photos, which drops EXIF/GPS, and the server enforces it too: before storing, `POST /api/photos` removes APP1-APP15 (EXIF/GPS, XMP, ...) and COM segments and any bytes after the JPEG end marker, so a custom client (curl) cannot store location data. The image data itself is not re-encoded.
+- Legacy photos: posts from before the canvas re-encoding were stored as the original files, possibly with GPS. Run the one-off backfill once after deploying (dry run by default, local state unless `--remote`):
+  ```bash
+  node scripts/strip-legacy-metadata.mjs                    # dry run, local state
+  node scripts/strip-legacy-metadata.mjs --remote           # dry run against production (needs `wrangler login`)
+  node scripts/strip-legacy-metadata.mjs --remote --apply   # rewrite the R2 objects
+  ```
+  It cleans JPEG, PNG, WebP and GIF losslessly (a JPEG keeps only its Orientation tag so it does not turn sideways) and reports anything else (e.g. HEIC) as unsupported and untouched. It cannot recall copies already downloaded or cached by browsers. See the header of the script for details.
 - Not built (by design): comments, since the goal is to just look at cats.
