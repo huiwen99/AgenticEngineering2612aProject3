@@ -8,7 +8,8 @@
     "db:migrate:local": "wrangler d1 migrations apply cat-club-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply cat-club-db --remote",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:jpeg": "node scripts/test-jpeg.mjs && node scripts/test-backfill.mjs"
   },
   "dependencies": {
     "hono": "^4.13.23"
@@ -17,5 +18,8 @@
     "@cloudflare/workers-types": "^5.20261201.1",
     "typescript": "^7.0.2",
     "wrangler": "^4.170.0"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

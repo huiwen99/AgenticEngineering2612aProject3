@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { jpegSize, stripJpegMetadata } from './lib/jpeg'
 
 type Env = {
   DB: D1Database
@@ -244,24 +245,6 @@ app.post('/api/account/delete', async (c) => {
 })
 
 // ---------- helpers ----------
-function jpegSize(buf: ArrayBuffer): { w: number; h: number } | null {
-  const v = new DataView(buf)
-  const len = v.byteLength
-  if (len < 4 || v.getUint16(0) !== 0xffd8) return null
-  let i = 2
-  while (i + 9 < len) {
-    if (v.getUint8(i) !== 0xff) { i++; continue }
-    const m = v.getUint8(i + 1)
-    if (m === 0xff) { i++; continue }
-    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue }
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
-      return { h: v.getUint16(i + 5), w: v.getUint16(i + 7) }
-    }
-    i += 2 + v.getUint16(i + 2)
-  }
-  return null
-}
-
 const POST_SELECT = `
   SELECT p.id, p.created_at, p.user_id, u.username, c.id AS cat_id, c.name AS cat_name, c.kind,
     (SELECT json_group_array(id) FROM (SELECT id FROM photo_images WHERE photo_id = p.id ORDER BY position)) AS images,
@@ -379,7 +362,9 @@ app.post('/api/photos', async (c) => {
   for (const f of files) {
     if (f.type !== 'image/jpeg') return c.json({ error: 'Photos must be JPEG' }, 400)
     if (f.size > MAX_BYTES) return c.json({ error: 'Photo is too large' }, 400)
-    const buf = await f.arrayBuffer()
+    const clean = stripJpegMetadata(await f.arrayBuffer())
+    if (!clean) return c.json({ error: 'Photos must be valid JPEG files' }, 400)
+    const buf = clean.buffer as ArrayBuffer
     const dim = jpegSize(buf)
     if (!dim || dim.w !== IMG_SIZE || dim.h !== IMG_SIZE) {
       return c.json({ error: `Photos must be exactly ${IMG_SIZE}×${IMG_SIZE}px` }, 400)
