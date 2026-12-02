@@ -137,7 +137,7 @@ main { max-width:600px; margin:0 auto; padding:24px 16px 72px; }
 .owner { display:flex; gap:2px; justify-content:flex-end; padding:0 0 2px; color:var(--print-muted); }
 
 /* cat of the week */
-.card.featured { --tilt:0deg; --tape:var(--tape-1); padding-top:18px; }
+.card.featured { --tilt:0deg; --tape:var(--tape-1); --i:0; padding-top:18px; }
 .ribbon { position:absolute; top:-18px; left:-12px; z-index:3; display:flex; align-items:center; gap:7px;
           background:var(--accent); color:var(--accent-ink); font:700 .95rem/1 var(--hand); padding:9px 20px 9px 13px;
           transform:rotate(-4deg); filter:drop-shadow(0 3px 4px rgba(0,0,0,.28));
