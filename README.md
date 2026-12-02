@@ -50,5 +50,9 @@ Then share the URL and the invite code with your friends.
 ## Notes
 - Max members: `MAX_USERS` in `wrangler.toml`.
 - Photos: any common image format can be picked; the browser converts it to a 1080×1080 JPEG (animated GIFs become still images). They are served only to logged-in members.
+<<<<<<< HEAD
 - Paging: `GET /api/photos` returns the newest 20 posts (`?limit=` 1-50). When more exist, the response has an `X-Next-Before` header; pass it back as `?before=<id>` for the next page. The feed and cat pages show a "Load more" button.
+=======
+- Brute-force protection: failed logins are throttled per client IP + username (5 failures) and per IP (20), and wrong invite codes per IP (5), using the `login_attempts` table (migration `0003`, so run `npm run db:migrate:remote` before deploying). Once over the limit, requests get HTTP 429 with a `Retry-After` header; the wait doubles from 30 s up to 15 min, and counters reset after an hour of quiet or a successful login.
+>>>>>>> ca1077f (Throttle login/register with D1 failed-attempt counters; compare invite digests)
 - Not built (by design): comments, since the goal is to just look at cats.
