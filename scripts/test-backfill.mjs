@@ -1,7 +1,7 @@
 // Safety tests for the backfill loop with an in-memory R2 (no wrangler, nothing remote). Run: npm run test:jpeg
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runBackfill } from './strip-legacy-metadata.mjs'
@@ -82,8 +82,11 @@ test('a broken stripper result is caught by validation: object untouched', () =>
 })
 
 test('refuses --apply when the backup folder cannot be created', () => {
+  // A path below a regular file always fails (ENOTDIR); a fixed path under /proc hung mkdir on the GitHub runner.
+  const file = join(mkdtempSync(join(tmpdir(), 'bf-')), 'not-a-dir')
+  writeFileSync(file, '')
   assert.throws(
-    () => runBackfill({ io: fakeIo({}), apply: true, backupDir: '/proc/nope/backup', log: quiet }),
+    () => runBackfill({ io: fakeIo({}), apply: true, backupDir: join(file, 'backup'), log: quiet }),
     /refusing to --apply/,
   )
 })
