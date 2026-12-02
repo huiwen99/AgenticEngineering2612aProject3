@@ -357,17 +357,17 @@ async function viewCat(id, seq) {
 // Fill the shared <dialog>: title, the caller's fields (`body`), an error line, then Cancel + the primary button.
 //   submit: { label, attrs }   attrs are extra attributes for the primary button (e.g. ' id="ok" disabled')
 //   onSubmit                   runs when the form is submitted (preventDefault is done here); omit for a dialog
-//                              whose primary button is type="button" and handles its own click
+//                              whose primary button is type="button" and handles its own click (Enter then does nothing)
 //   cancel                     label of the cancel button; pin keeps the button row stuck to the bottom of a long form
 // Cancel closes the dialog; callers that need more cleanup (the Add dialog) replace #cancel's onclick.
-// Note: when onSubmit is omitted the form keeps whatever onsubmit an earlier dialog installed.
+// The form's onsubmit is always reassigned, so Enter never runs a handler left over from an earlier dialog.
 function dialogForm(title, body, submit, onSubmit, { cancel = 'Cancel', pin = false } = {}) {
   dlgForm.innerHTML = `<h3>${title}</h3>
     ${body}
     <div class="err" id="dErr" role="alert"></div>
     <div class="row${pin ? ' pin' : ''}"><button type="button" id="cancel">${cancel}</button><button class="primary"${submit.attrs || ''}>${submit.label}</button></div>`;
   byId('cancel').onclick = () => dlg.close();
-  if (onSubmit) dlgForm.onsubmit = e => { e.preventDefault(); return onSubmit(e); };
+  dlgForm.onsubmit = e => { e.preventDefault(); return onSubmit?.(e); };
 }
 const kindSelect = selected => `<select name="kind" aria-label="Pet or stray"><option value="pet"${selected === 'pet' ? ' selected' : ''}>My pet</option><option value="stray"${selected === 'stray' ? ' selected' : ''}>A stray I found</option></select>`;
 const catNameInput = (name, attrs = '') => `<input name="${name}" ${attrs} placeholder="Cat's name" aria-label="Cat's name" maxlength="${CAT_NAME_MAX}" required>`;
