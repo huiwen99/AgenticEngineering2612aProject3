@@ -9,7 +9,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply cat-club-db --remote",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "test:jpeg": "node scripts/test-jpeg.mjs && node scripts/test-backfill.mjs"
+    "test:jpeg": "node scripts/test-jpeg.mjs && node scripts/test-backfill.mjs",
+    "test:auth": "node scripts/test-auth-routes.mjs"
   },
   "dependencies": {
     "hono": "^4.13.23"

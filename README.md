@@ -22,6 +22,7 @@ Fonts are self-hosted in `public/fonts/` (Shantell Sans for names and headings, 
 ## Code layout
 - `src/index.ts` wires the routers together (and exports the Worker's `fetch` and daily `scheduled` handlers). `src/routes/*` hold the endpoints, `src/auth.ts` the session handling and the `requireAuth` middleware (each router mounts it; only register, login, logout and the token-gated admin route are public), `src/db/queries.ts` the SQL and serializers, `src/lib/*` helpers (crypto, HTTP parsing, login throttle, JPEG), `src/config.ts` the named server constants and `src/types.ts` the row types.
 - `shared/constants.ts` is the one place for values the Worker and the page both use (reaction emoji, photo size, photos per post, cat-name length). The page reads them from `GET /api/config` after login.
+- `npm run test:auth` (with `npm run dev` running; `BASE_URL` overrides http://localhost:8787) requests every route logged out and checks that only the public ones answer: guards the per-router `requireAuth` wiring. Update the table in `scripts/test-auth-routes.mjs` when adding a route.
 - `public/index.html` is only markup; styles are in `public/app.css`, the script in `public/app.js`, and `public/theme-init.js` sets the saved theme before first paint. There is no inline script or style.
 
 ## Run locally
