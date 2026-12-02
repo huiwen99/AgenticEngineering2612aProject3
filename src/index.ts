@@ -9,9 +9,14 @@ import { config } from './routes/config'
 import { images } from './routes/images'
 import { members } from './routes/members'
 import { featured, photos } from './routes/photos'
+import { sameOriginOnly } from './lib/csrf'
+import { securityHeaders } from './lib/security-headers'
 import type { AppEnv, Env } from './types'
 
 const app = new Hono<AppEnv>()
+
+// Every /api response gets the security headers; every state-changing /api request must be same-origin (CSRF).
+app.use('/api/*', securityHeaders, sameOriginOnly)
 
 // Public: /api/register, /api/login, /api/logout (session), and the token-gated admin removal.
 app.route('/api', publicAuth)

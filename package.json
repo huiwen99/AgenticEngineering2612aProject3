@@ -10,7 +10,8 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test:jpeg": "node scripts/test-jpeg.mjs && node scripts/test-backfill.mjs",
-    "test:auth": "node scripts/test-auth-routes.mjs"
+    "test:auth": "node scripts/test-auth-routes.mjs",
+    "test:security": "node scripts/test-security.mjs"
   },
   "dependencies": {
     "hono": "^4.13.23"
