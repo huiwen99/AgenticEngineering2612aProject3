@@ -39,6 +39,14 @@ npm run deploy
 ```
 Then share the URL and the invite code with your friends.
 
+## Leaving, removing members, sessions
+- **Leave:** the header's **Account** dialog has **Delete my account** (needs your password). It removes your cats, posts, reactions (given and received), photos in R2 and sessions, and frees your seat. **Log out everywhere** ends all your sessions on every device.
+- **Admin removal:** set the optional secret `ADMIN_TOKEN` (16+ characters; local: `.dev.vars`, production: `npx wrangler secret put ADMIN_TOKEN`). Then remove a member with
+  `curl -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-app>/api/admin/members/<username>`.
+  Without the secret the endpoint is disabled. It is a token, not an in-app role, so nobody can claim admin by registering a particular username.
+- **Caching:** photos are sent with `Cache-Control: private, no-cache` and an ETag, so browsers revalidate (cheap 304) and deleted photos stop showing.
+- **Session cleanup:** a daily Workers cron (`[triggers]` in `wrangler.toml`) and every login delete expired sessions.
+
 ## Notes
 - Max members: `MAX_USERS` in `wrangler.toml`.
 - Photos: any common image format can be picked; the browser converts it to a 1080×1080 JPEG (animated GIFs become still images). They are served only to logged-in members.

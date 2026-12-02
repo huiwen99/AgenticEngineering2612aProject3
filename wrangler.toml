@@ -19,3 +19,8 @@ bucket_name = "cat-club-photos"
 [vars]
 MAX_USERS = "10"
 # INVITE_CODE is a secret: local value in .dev.vars, production via `wrangler secret put INVITE_CODE`
+# ADMIN_TOKEN (optional secret, 16+ chars) enables admin removal of a member via DELETE /api/admin/members/<username>.
+# Local value in .dev.vars, production via `wrangler secret put ADMIN_TOKEN`. Leave unset to disable.
+
+[triggers]
+crons = ["17 3 * * *"]   # daily: delete expired sessions

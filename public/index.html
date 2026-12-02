@@ -329,11 +329,13 @@ function ensureShell() {
       <div class="hdr-right"><span class="who">${esc(me.username)}</span>
         <button class="theme-btn" id="theme" type="button"></button>
         <button class="primary" id="add">${ICON.plus}Add cat</button>
+        <button class="link" id="acct">Account</button>
         <button class="link" id="out">Log out</button></div></header>
     <main id="view"></main>`;
   document.getElementById('add').onclick = openAdd;
   paintThemeBtn();
   document.getElementById('theme').onclick = () => { setTheme(THEMES[(THEMES.indexOf(getTheme()) + 1) % 3]); paintThemeBtn(); };
+  document.getElementById('acct').onclick = openAccount;
   document.getElementById('out').onclick = async () => {
     await api('/api/logout', {method:'POST'}); me = null; location.hash = ''; renderAuth();
   };
@@ -619,6 +621,28 @@ function openEditCat(cat) {
     e.preventDefault();
     try { await api(`/api/cats/${cat.id}`, json('PATCH', Object.fromEntries(new FormData(dlgForm)))); dlg.close(); reload(); }
     catch (err) { document.getElementById('dErr').textContent = err.message; }
+  };
+  dlg.showModal();
+}
+function openAccount() {
+  dlgForm.innerHTML = `<h3>Account</h3>
+    <div class="hint">Signed in as ${esc(me.username)}.</div>
+    <button type="button" id="outAll">Log out everywhere</button>
+    <hr style="width:100%;border:0;border-top:1.5px dashed var(--ink-2);opacity:.4">
+    <div class="hint">Leaving deletes your cats, posts, photos and reactions for good, and frees your seat.</div>
+    <input type="password" name="password" placeholder="Your password" autocomplete="current-password" aria-label="Your password">
+    <div class="err" id="dErr" role="alert"></div>
+    <div class="row"><button type="button" id="cancel">Close</button><button type="button" class="primary" id="delAcct">Delete my account</button></div>`;
+  document.getElementById('cancel').onclick = () => dlg.close();
+  document.getElementById('outAll').onclick = async () => {
+    await api('/api/logout-all', {method:'POST'}); dlg.close(); me = null; location.hash = ''; renderAuth();
+  };
+  document.getElementById('delAcct').onclick = async () => {
+    if (!confirm('Delete your account and everything you posted? This cannot be undone.')) return;
+    try {
+      await api('/api/account/delete', json('POST', { password: dlgForm.querySelector('[name=password]').value }));
+      dlg.close(); me = null; location.hash = ''; renderAuth();
+    } catch (err) { document.getElementById('dErr').textContent = err.message; }
   };
   dlg.showModal();
 }
