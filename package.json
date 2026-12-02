@@ -9,6 +9,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply cat-club-db --remote",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
+    "test": "node --import ./test/loader.mjs --no-warnings --test 'test/*.test.mjs'",
+    "test:coverage": "node --import ./test/loader.mjs --no-warnings --test --experimental-test-coverage 'test/*.test.mjs'",
     "test:jpeg": "node scripts/test-jpeg.mjs && node scripts/test-backfill.mjs"
   },
   "dependencies": {
