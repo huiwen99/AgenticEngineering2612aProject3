@@ -252,23 +252,31 @@ app.post('/api/photos', async (c) => {
   }
 
   const keys = buffers.map(() => `${me.id}/${crypto.randomUUID()}`)
-  await Promise.all(buffers.map((b, i) => c.env.PHOTOS.put(keys[i], b, { httpMetadata: { contentType: 'image/jpeg' } })))
-  let photoId: number | null = null
   try {
-    // Find or create this member's cat by name (existing cat keeps its kind).
-    await c.env.DB.prepare('INSERT INTO cats (user_id, name, kind) VALUES (?, ?, ?) ON CONFLICT(user_id, name) DO NOTHING')
-      .bind(me.id, catName, kind).run()
-    const cat = await c.env.DB.prepare('SELECT id FROM cats WHERE user_id = ? AND name = ?').bind(me.id, catName).first<{ id: number }>()
-    const res = await c.env.DB.prepare('INSERT INTO photos (user_id, cat_id, r2_key, content_type) VALUES (?, ?, ?, ?)')
-      .bind(me.id, cat!.id, keys[0], 'image/jpeg').run()
-    photoId = res.meta.last_row_id as number
-    await c.env.DB.batch(keys.map((k, i) =>
-      c.env.DB.prepare('INSERT INTO photo_images (photo_id, r2_key, content_type, position) VALUES (?, ?, ?, ?)')
-        .bind(photoId, k, 'image/jpeg', i)))
-    return c.json({ id: photoId, catId: cat!.id }, 201)
+    // allSettled so no put is still in flight when we clean up after a failure.
+    const puts = await Promise.allSettled(buffers.map((b, i) => c.env.PHOTOS.put(keys[i], b, { httpMetadata: { contentType: 'image/jpeg' } })))
+    const failed = puts.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+    if (failed) throw failed.reason
+    // One D1 batch = one transaction: cat (existing cat keeps its kind), post, images all land or none do,
+    // so a failure can never leave a hidden zero-photo cat behind. Keys are unique per upload, so the
+    // post and its images are located by key instead of needing the new row ids up front.
+    const catSql = 'SELECT id, kind FROM cats WHERE user_id = ? AND name = ?'
+    const res = await c.env.DB.batch([
+      c.env.DB.prepare('INSERT INTO cats (user_id, name, kind) VALUES (?, ?, ?) ON CONFLICT(user_id, name) DO NOTHING')
+        .bind(me.id, catName, kind),
+      c.env.DB.prepare(`INSERT INTO photos (user_id, cat_id, r2_key, content_type) SELECT ?, id, ?, ? FROM cats WHERE user_id = ? AND name = ?`)
+        .bind(me.id, keys[0], 'image/jpeg', me.id, catName),
+      ...keys.map((k, i) =>
+        c.env.DB.prepare('INSERT INTO photo_images (photo_id, r2_key, content_type, position) SELECT id, ?, ?, ? FROM photos WHERE r2_key = ?')
+          .bind(k, 'image/jpeg', i, keys[0])),
+      c.env.DB.prepare(catSql).bind(me.id, catName),
+    ])
+    const photoId = res[1].meta.last_row_id as number
+    const cat = (res[res.length - 1].results as { id: number; kind: string }[])[0]
+    return c.json({ id: photoId, catId: cat.id, kind: cat.kind }, 201)
   } catch (e) {
-    await c.env.PHOTOS.delete(keys)
-    if (photoId) await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(photoId).run()
+    // Nothing references these keys unless the batch committed, which it did not if we are here.
+    await c.env.PHOTOS.delete(keys).catch(() => {})
     throw e
   }
 })
