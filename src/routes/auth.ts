@@ -42,7 +42,7 @@ publicAuth.post('/register', async (c) => {
       'INSERT INTO users (username, password_hash, salt) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM users) < ?'
     ).bind(username, hash, salt, max).run()
     if (!res.meta.changes) return c.json({ error: `The group is full (max ${max} members)` }, 403)
-    await startSession(c, res.meta.last_row_id as number)
+    await startSession(c, res.meta.last_row_id)
     return c.json({ id: res.meta.last_row_id, username })
   } catch (e) {
     if (isUniqueViolation(e)) return c.json({ error: 'Username already taken' }, 409)

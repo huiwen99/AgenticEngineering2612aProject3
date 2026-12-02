@@ -38,7 +38,7 @@ const THEME_LABEL = { auto: 'Auto (follows your device)', light: 'Light', dark: 
 // storage only carries the choice across visits, so a blocked storage can't break cycling.
 function getTheme() { const t = document.documentElement.getAttribute('data-theme'); return t === 'light' || t === 'dark' ? t : 'auto'; }
 function setTheme(t) {
-  try { if (t === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', t); } catch {}
+  try { if (t === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', t); } catch { /* storage blocked: the choice just won't persist */ }
   if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
 }
 const nextTheme = () => THEMES[(THEMES.indexOf(getTheme()) + 1) % 3];
@@ -235,7 +235,7 @@ function bindPosts(container, posts) {
   container.onclick = async e => {
     const btn = e.target.closest('button'); if (!btn) return;
     const card = btn.closest('.card'); if (!card) return;
-    const p = posts.find(x => x.id == card.dataset.id);
+    const p = posts.find(x => String(x.id) === card.dataset.id);
     try {
       if (btn.dataset.nav) {
         const s = card.querySelector('.slides');
@@ -392,7 +392,7 @@ function renderBlob(item) {
 
 async function openAdd() {
   let mine = [];
-  try { mine = (await api('/api/cats')).filter(c => c.mine); } catch {}
+  try { mine = (await api('/api/cats')).filter(c => c.mine); } catch { /* not signed in or offline: show no own cats */ }
   const items = []; let sel = 0;
   const closeAll = () => { items.forEach(i => i.bmp.close()); items.length = 0; dlg.close(); };
 

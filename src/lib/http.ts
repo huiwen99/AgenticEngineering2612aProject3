@@ -14,7 +14,10 @@ export async function readJson(c: Ctx): Promise<Record<string, unknown>> {
 }
 
 // A body field as a string ('' when absent), the way every handler reads its input.
-export const field = (body: Record<string, unknown> | null, key: string) => String(body?.[key] ?? '')
+export const field = (body: Record<string, unknown> | null, key: string) => {
+  const v = body?.[key]
+  return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : ''
+}
 
 export const isKind = (v: unknown): v is Kind => v === 'pet' || v === 'stray'
 

@@ -40,7 +40,7 @@ app.notFound((c) => c.req.path.startsWith('/api/') ? c.json({ error: 'Not found'
 export default {
   fetch: app.fetch,
   // Daily cron (see wrangler.toml): drop expired sessions.
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+  scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(pruneSessions(env.DB))
   },
 }

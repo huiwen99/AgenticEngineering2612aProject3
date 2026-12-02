@@ -1,7 +1,7 @@
 // Safety tests for the backfill loop with an in-memory R2 (no wrangler, nothing remote). Run: npm run test:jpeg
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, existsSync, readdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runBackfill } from './strip-legacy-metadata.mjs'

@@ -30,7 +30,7 @@
 //
 // Requires Node >= 22.18 (runs TypeScript natively).
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync, appendFileSync, existsSync, statSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync, appendFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -186,7 +186,7 @@ export function runBackfill({ io, apply, backupDir, sniffFn = sniff, log = conso
   const resultsFile = backupDir && join(backupDir, 'results.jsonl')
   const done = new Set()
   if (apply) {
-    try { mkdirSync(backupDir, { recursive: true }); appendFileSync(resultsFile, '') } catch (e) { throw new Error(`cannot create backup folder ${backupDir}: ${e.message}; refusing to --apply`) }
+    try { mkdirSync(backupDir, { recursive: true }); appendFileSync(resultsFile, '') } catch (e) { throw new Error(`cannot create backup folder ${backupDir}: ${e.message}; refusing to --apply`, { cause: e }) }
     for (const line of readFileSync(resultsFile, 'utf8').split('\n').filter(Boolean)) {
       const r = JSON.parse(line); if (r.action === 'stripped') done.add(r.key)
     }

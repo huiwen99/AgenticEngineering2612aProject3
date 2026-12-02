@@ -3,7 +3,7 @@ import { requireAuth } from '../auth'
 import { CAT_NAME_MAX, IMG_SIZE, MAX_IMAGES } from '../../shared/constants'
 import { FEED_PAGE_DEFAULT, FEED_PAGE_MAX, JPEG_MIME, MAX_BYTES } from '../config'
 import { FEATURED_SQL, POST_SELECT, serializePost } from '../db/queries'
-import { field, isKind, parseKind } from '../lib/http'
+import { isKind, parseKind } from '../lib/http'
 import { jpegSize, stripJpegMetadata } from '../lib/jpeg'
 import { reactions } from './reactions'
 import type { AppEnv, CatKindRow, CreatedPostRow, PhotoKeyRow, PostCatRow, PostRow } from '../types'
@@ -42,7 +42,8 @@ photos.post('/', async (c) => {
   const files = form.getAll('photo').filter((f): f is File => typeof f !== 'string')
   if (!files.length) return c.json({ error: 'Please choose at least one photo' }, 400)
   if (files.length > MAX_IMAGES) return c.json({ error: `At most ${MAX_IMAGES} photos per post` }, 400)
-  const catName = String(form.get('catName') ?? '').trim().slice(0, CAT_NAME_MAX)
+  const rawCatName = form.get('catName')
+  const catName = (typeof rawCatName === 'string' ? rawCatName : '').trim().slice(0, CAT_NAME_MAX)
   if (!catName) return c.json({ error: "Please give the cat a name" }, 400)
   const kind = parseKind(form.get('kind'))
 
@@ -80,7 +81,7 @@ photos.post('/', async (c) => {
           .bind(k, JPEG_MIME, i, keys[0])),
       c.env.DB.prepare(catSql).bind(me.id, catName),
     ])
-    const photoId = res[1].meta.last_row_id as number
+    const photoId = res[1].meta.last_row_id
     const cat = (res[res.length - 1].results as CatKindRow[])[0]
     return c.json({ id: photoId, catId: cat.id, kind: cat.kind }, 201)
   } catch (e) {
