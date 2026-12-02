@@ -58,7 +58,11 @@ app.post('/api/register', async (c) => {
   const username = String(body?.username ?? '').trim()
   const password = String(body?.password ?? '')
   const invite = String(body?.invite ?? '')
-  if (!c.env.INVITE_CODE || !timingSafeEqual(invite, c.env.INVITE_CODE)) return c.json({ error: 'Wrong invite code' }, 403)
+  if (!c.env.INVITE_CODE) {
+    console.error('INVITE_CODE is not configured: copy .dev.vars.example to .dev.vars (local) or run `wrangler secret put INVITE_CODE` (deployed)')
+    return c.json({ error: 'Server setup incomplete: the invite code is not configured. Ask the site owner to fix this.' }, 500)
+  }
+  if (!timingSafeEqual(invite, c.env.INVITE_CODE)) return c.json({ error: 'Wrong invite code' }, 403)
   if (!/^[A-Za-z0-9_]{2,20}$/.test(username)) return c.json({ error: 'Username: 2-20 letters, numbers or _' }, 400)
   if (password.length < 8) return c.json({ error: 'Password must be at least 8 characters' }, 400)
 

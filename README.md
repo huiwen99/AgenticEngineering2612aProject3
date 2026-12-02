@@ -13,7 +13,7 @@ A private photo-sharing app for a group of up to 10 friends who love cats. Scrol
 - **Filters:** All / Pets / Strays, plus a per-friend filter, on both the Feed and the Cats grid
 - **Cat of the week:** the post from the last 7 days with the most reactions is pinned at the top of the feed
 - Create / read / update / delete: add posts, rename a cat or switch pet/stray, delete your own posts (a cat disappears with its last post)
-- Reactions: ❤️ 😻 😹 🐾 😿, one per person per photo (tap again to remove, tap another to change)
+- Reactions: ❤️ 😻 😹 🐾 😿, one per person per post (tap again to remove, tap another to change)
 
 ## Look and feel
 A "cozy scrapbook": photos are prints taped onto sage dot-paper, with marker-pen captions and one tomato-red accent. A button in the header cycles the theme: Auto (follows your device, the default), Light or Dark. Each person's choice is remembered in their own browser. Motion is switched off for people who prefer reduced motion.
@@ -22,10 +22,11 @@ Fonts are self-hosted in `public/fonts/` (Shantell Sans for names and headings, 
 ## Run locally
 ```bash
 npm install
+cp .dev.vars.example .dev.vars   # local secrets (gitignored); sets the invite code
 npm run db:migrate:local   # applies all migrations in /migrations
 npm run dev            # http://localhost:8787
 ```
-Local invite code is in `.dev.vars` (`INVITE_CODE`). Change it to whatever you like.
+The local invite code is `INVITE_CODE` in `.dev.vars` (default `change-me`); change it to whatever you like. Without it, registration fails with a "server setup incomplete" error. Never commit `.dev.vars`.
 
 ## Deploy to Cloudflare
 ```bash

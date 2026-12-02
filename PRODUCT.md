@@ -24,7 +24,7 @@ Unlike the group chat it replaces, it has no text conversation at all: photos co
 
 - Members join with a shared invite code; registration closes at 10 members.
 - Each post is 1 to 5 photos of one cat, cropped to a uniform 1080×1080 square, tagged as a pet or a stray.
-- Reactions are one emoji per person per photo: ❤️ 😻 😹 🐾 😿. There are deliberately no comments.
+- Reactions are one emoji per person per post: ❤️ 😻 😹 🐾 😿. There are deliberately no comments.
 - Each cat has its own page. Feed and Cats views can be filtered by pet / stray and by friend.
 - "Cat of the week" pins the most-reacted post from the last 7 days.
 
