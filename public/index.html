@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cat Club</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>">
+<style>
+  :root { --bg:#faf7f2; --card:#fff; --ink:#2b2622; --muted:#8a7f75; --accent:#e8743b; --line:#eadfd2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1c1917; --card:#292524; --ink:#f5efe8; --muted:#a8a09a; --accent:#f08a54; --line:#3a3532; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line);
+           display:flex; align-items:center; justify-content:space-between; padding:10px 16px; }
+  header h1 { margin:0; font-size:1.2rem; }
+  header .right { display:flex; gap:8px; align-items:center; color:var(--muted); font-size:.9rem; }
+  button { font:inherit; cursor:pointer; border:1px solid var(--line); background:var(--card); color:var(--ink);
+           border-radius:999px; padding:6px 14px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.link { border:0; background:none; color:var(--muted); padding:2px 6px; font-size:.85rem; }
+  main { max-width:520px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; margin-bottom:20px; overflow:hidden; }
+  .card .meta { padding:10px 14px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .card .meta .who { font-size:.9rem; }
+  .card .meta .who b { font-weight:600; }
+  .tag { font-size:.75rem; background:var(--bg); border:1px solid var(--line); border-radius:999px; padding:1px 8px; color:var(--muted); }
+  .card img { width:100%; display:block; background:var(--line); max-height:80vh; object-fit:cover; }
+  .reacts { padding:10px 14px; display:flex; gap:6px; flex-wrap:wrap; }
+  .reacts button { padding:4px 10px; font-size:1.05rem; }
+  .reacts button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .reacts button small { font-size:.75rem; margin-left:3px; }
+  .owner { padding:0 14px 10px; display:flex; gap:4px; }
+  form.auth { max-width:340px; margin:12vh auto; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:24px; display:grid; gap:12px; }
+  form.auth h2 { margin:0; text-align:center; }
+  input, select { font:inherit; padding:9px 12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); width:100%; }
+  .err { color:#d33; font-size:.9rem; min-height:1.2em; text-align:center; }
+  .center { text-align:center; color:var(--muted); }
+  dialog { border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--ink); width:min(92vw,380px); padding:20px; }
+  dialog::backdrop { background:rgba(0,0,0,.5); }
+  dialog form { display:grid; gap:12px; }
+  .row { display:flex; gap:8px; justify-content:flex-end; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+
+<script>
+const EMOJI = ['❤️','😻','😹','🐾','😿'];
+const $app = document.getElementById('app');
+let me = null, registerMode = false;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong'), { status: res.status });
+  return data;
+}
+const json = (method, body) => ({ method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function init() {
+  try { me = await api('/api/me'); renderFeed(); } catch { renderAuth(); }
+}
+
+function renderAuth() {
+  $app.innerHTML = `
+    <form class="auth" id="authForm">
+      <h2>🐱 Cat Club</h2>
+      <input name="username" placeholder="Username" autocomplete="username" required>
+      <input name="password" type="password" placeholder="Password" autocomplete="${registerMode ? 'new-password' : 'current-password'}" required>
+      ${registerMode ? '<input name="invite" placeholder="Group invite code" required>' : ''}
+      <div class="err" id="err"></div>
+      <button class="primary">${registerMode ? 'Join the club' : 'Log in'}</button>
+      <button type="button" class="link" id="toggle">${registerMode ? 'Already a member? Log in' : 'New here? Join with invite code'}</button>
+    </form>`;
+  document.getElementById('toggle').onclick = () => { registerMode = !registerMode; renderAuth(); };
+  document.getElementById('authForm').onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    try { me = await api(registerMode ? '/api/register' : '/api/login', json('POST', f)); renderFeed(); }
+    catch (err) { document.getElementById('err').textContent = err.message; }
+  };
+}
+
+async function renderFeed() {
+  $app.innerHTML = `
+    <header><h1>🐱 Cat Club</h1>
+      <div class="right"><span>${esc(me.username)}</span>
+        <button class="primary" id="add">+ Add cat</button>
+        <button class="link" id="out">Log out</button></div></header>
+    <main id="feed"><p class="center">Loading cats…</p></main>`;
+  document.getElementById('add').onclick = openAdd;
+  document.getElementById('out').onclick = async () => { await api('/api/logout', {method:'POST'}); me = null; renderAuth(); };
+  await loadPhotos();
+}
+
+async function loadPhotos() {
+  const feed = document.getElementById('feed');
+  let photos;
+  try { photos = await api('/api/photos'); }
+  catch (e) { if (e.status === 401) return renderAuth(); feed.innerHTML = `<p class="center">${esc(e.message)}</p>`; return; }
+  if (!photos.length) { feed.innerHTML = '<p class="center">No cats yet. Be the first to add one! 🐾</p>'; return; }
+  feed.innerHTML = photos.map(p => `
+    <article class="card" data-id="${p.id}">
+      <div class="meta"><div class="who"><b>${esc(p.catName || 'Unnamed cat')}</b> <span class="tag">${p.kind === 'stray' ? 'stray' : 'pet'}</span><br>
+        <span style="color:var(--muted)">by ${esc(p.owner)}</span></div></div>
+      <img loading="lazy" src="/api/photos/${p.id}/image" alt="${esc(p.catName || 'A cat')}">
+      <div class="reacts">${EMOJI.map(e => `<button data-e="${e}" class="${p.myReaction === e ? 'on' : ''}">${e}${p.reactions[e] ? `<small>${p.reactions[e]}</small>` : ''}</button>`).join('')}</div>
+      ${p.mine ? `<div class="owner"><button class="link" data-act="edit">Edit</button><button class="link" data-act="del">Delete</button></div>` : ''}
+    </article>`).join('');
+  feed.onclick = async e => {
+    const btn = e.target.closest('button'); if (!btn) return;
+    const card = btn.closest('.card'); const id = card.dataset.id; const p = photos.find(x => x.id == id);
+    try {
+      if (btn.dataset.e) {
+        if (p.myReaction === btn.dataset.e) await api(`/api/photos/${id}/reaction`, {method:'DELETE'});
+        else await api(`/api/photos/${id}/reaction`, json('PUT', {emoji: btn.dataset.e}));
+        await loadPhotos();
+      } else if (btn.dataset.act === 'del') {
+        if (confirm('Delete this photo?')) { await api(`/api/photos/${id}`, {method:'DELETE'}); await loadPhotos(); }
+      } else if (btn.dataset.act === 'edit') openEdit(p);
+    } catch (err) { alert(err.message); }
+  };
+}
+
+const dlg = document.getElementById('dlg'), dlgForm = document.getElementById('dlgForm');
+function openAdd() {
+  dlgForm.innerHTML = `<h3 style="margin:0">Add a cat</h3>
+    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/gif" required>
+    <input name="catName" placeholder="Cat's name (optional)" maxlength="40">
+    <select name="kind"><option value="pet">My pet</option><option value="stray">A stray I found</option></select>
+    <div class="err" id="dErr"></div>
+    <div class="row"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok">Post</button></div>`;
+  document.getElementById('cancel').onclick = () => dlg.close();
+  dlgForm.onsubmit = async e => {
+    e.preventDefault();
+    const ok = document.getElementById('ok'); ok.disabled = true; ok.textContent = 'Posting…';
+    try { await api('/api/photos', { method:'POST', body: new FormData(dlgForm) }); dlg.close(); await loadPhotos(); }
+    catch (err) { document.getElementById('dErr').textContent = err.message; ok.disabled = false; ok.textContent = 'Post'; }
+  };
+  dlg.showModal();
+}
+function openEdit(p) {
+  dlgForm.innerHTML = `<h3 style="margin:0">Edit cat</h3>
+    <input name="catName" value="${esc(p.catName)}" placeholder="Cat's name" maxlength="40">
+    <select name="kind"><option value="pet" ${p.kind==='pet'?'selected':''}>My pet</option><option value="stray" ${p.kind==='stray'?'selected':''}>A stray I found</option></select>
+    <div class="row"><button type="button" id="cancel">Cancel</button><button class="primary">Save</button></div>`;
+  document.getElementById('cancel').onclick = () => dlg.close();
+  dlgForm.onsubmit = async e => {
+    e.preventDefault();
+    try { await api(`/api/photos/${p.id}`, json('PATCH', Object.fromEntries(new FormData(dlgForm)))); dlg.close(); await loadPhotos(); }
+    catch (err) { alert(err.message); }
+  };
+  dlg.showModal();
+}
+init();
+</script>
+</body>
+</html>
