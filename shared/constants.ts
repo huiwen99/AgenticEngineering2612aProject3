@@ -5,7 +5,11 @@
 // Reaction emoji, in display order, and the accessible label of each.
 export const EMOJI: readonly string[] = ['❤️', '😻', '😹', '🐾', '😿']
 export const EMOJI_LABEL: Readonly<Record<string, string>> = {
-  '❤️': 'Love', '😻': 'Heart eyes', '😹': 'Laughing', '🐾': 'Paw', '😿': 'Sad',
+  '❤️': 'Love',
+  '😻': 'Heart eyes',
+  '😹': 'Laughing',
+  '🐾': 'Paw',
+  '😿': 'Sad',
 }
 
 // Every uploaded photo must be a square JPEG of exactly IMG_SIZE px. The browser

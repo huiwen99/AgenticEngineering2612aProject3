@@ -11,8 +11,10 @@ export const clientIp = (c: Ctx) => (c.req.header('CF-Connecting-IP') ?? 'local'
 // Seconds left on the longest lock among `keys` (0 when none is locked).
 export async function lockedFor(c: Ctx, keys: string[]): Promise<number> {
   const row = await c.env.DB.prepare(
-    `SELECT MAX(locked_until) AS until FROM login_attempts WHERE key IN (${keys.map(() => '?').join(',')})`
-  ).bind(...keys).first<LockRow>()
+    `SELECT MAX(locked_until) AS until FROM login_attempts WHERE key IN (${keys.map(() => '?').join(',')})`,
+  )
+    .bind(...keys)
+    .first<LockRow>()
   const left = (row?.until ?? 0) - Date.now()
   return left > 0 ? Math.ceil(left / 1000) : 0
 }
@@ -25,14 +27,16 @@ export function failureStmt(c: Ctx, key: string, limit: number) {
   const now = Date.now()
   return c.env.DB.prepare(
     `INSERT INTO login_attempts (key, failures, updated_at, locked_until) VALUES (?1, 1, ?2, ${lock('1')})
-     ON CONFLICT(key) DO UPDATE SET failures = ${nf}, locked_until = ${lock(`(${nf})`)}, updated_at = ?2`
+     ON CONFLICT(key) DO UPDATE SET failures = ${nf}, locked_until = ${lock(`(${nf})`)}, updated_at = ?2`,
   ).bind(key, now, now - ATTEMPT_WINDOW_MS, limit)
 }
 
 // Opportunistic prune so the table can't grow forever.
 export const pruneStmt = (c: Ctx) =>
-  c.env.DB.prepare('DELETE FROM login_attempts WHERE updated_at < ? AND locked_until < ?')
-    .bind(Date.now() - ATTEMPT_WINDOW_MS, Date.now())
+  c.env.DB.prepare('DELETE FROM login_attempts WHERE updated_at < ? AND locked_until < ?').bind(
+    Date.now() - ATTEMPT_WINDOW_MS,
+    Date.now(),
+  )
 
 export const tooMany = (c: Ctx, secs: number) => {
   c.header('Retry-After', String(secs))

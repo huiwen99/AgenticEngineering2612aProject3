@@ -17,7 +17,9 @@ async function purgeMemberPhotos(env: Env, userId: number) {
 export async function deleteMember(env: Env, userId: number) {
   await purgeMemberPhotos(env, userId)
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM reactions WHERE user_id = ? OR photo_id IN (SELECT id FROM photos WHERE user_id = ?)').bind(userId, userId),
+    env.DB.prepare(
+      'DELETE FROM reactions WHERE user_id = ? OR photo_id IN (SELECT id FROM photos WHERE user_id = ?)',
+    ).bind(userId, userId),
     env.DB.prepare('DELETE FROM photo_images WHERE photo_id IN (SELECT id FROM photos WHERE user_id = ?)').bind(userId),
     env.DB.prepare('DELETE FROM photos WHERE user_id = ?').bind(userId),
     env.DB.prepare('DELETE FROM cats WHERE user_id = ?').bind(userId),

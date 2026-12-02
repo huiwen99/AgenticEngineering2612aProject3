@@ -6,7 +6,8 @@ import { makeJpeg, SECRETS, has } from './jpeg-fixtures.mjs'
 
 for (const kind of ['baseline', 'progressive', 'restart']) {
   test(`${kind}: metadata and trailing bytes removed, image data and APP14 untouched`, () => {
-    const dirty = makeJpeg({ kind, leaks: true }), clean = makeJpeg({ kind })
+    const dirty = makeJpeg({ kind, leaks: true }),
+      clean = makeJpeg({ kind })
     for (const s of SECRETS) assert.ok(has(dirty, s), `fixture has ${s}`)
     const out = stripJpegMetadata(dirty)
     assert.ok(out)
@@ -33,5 +34,9 @@ test('malformed input is rejected', () => {
   assert.equal(stripJpegMetadata(new Uint8Array([1, 2, 3, 4, 5])), null)
   const good = makeJpeg({ leaks: true })
   assert.equal(stripJpegMetadata(good.subarray(0, 60)), null, 'truncated')
-  assert.equal(stripJpegMetadata(good.subarray(0, good.length - 14)) !== null, true, 'only trailing bytes cut: still ends at EOI')
+  assert.equal(
+    stripJpegMetadata(good.subarray(0, good.length - 14)) !== null,
+    true,
+    'only trailing bytes cut: still ends at EOI',
+  )
 })

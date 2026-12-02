@@ -9,4 +9,5 @@ export const config = new Hono<AppEnv>()
 config.use('*', requireAuth)
 
 config.get('/', (c) =>
-  c.json({ emoji: EMOJI, emojiLabel: EMOJI_LABEL, imgSize: IMG_SIZE, maxImages: MAX_IMAGES, catNameMax: CAT_NAME_MAX }))
+  c.json({ emoji: EMOJI, emojiLabel: EMOJI_LABEL, imgSize: IMG_SIZE, maxImages: MAX_IMAGES, catNameMax: CAT_NAME_MAX }),
+)

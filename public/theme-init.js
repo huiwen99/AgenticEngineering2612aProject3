@@ -1,1 +1,6 @@
-try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch { /* storage blocked: keep the automatic theme */ }
+try {
+  var t = localStorage.getItem('theme')
+  if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t)
+} catch {
+  /* storage blocked: keep the automatic theme */
+}

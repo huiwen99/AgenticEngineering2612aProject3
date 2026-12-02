@@ -8,9 +8,13 @@ export async function startSession(c: Ctx, userId: number) {
   const token = randomHex(SESSION_TOKEN_BYTES)
   const expires = new Date(Date.now() + SESSION_DAYS * SECONDS_PER_DAY * 1000).toISOString()
   await c.env.DB.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-    .bind(await sha256(token), userId, expires).run()
+    .bind(await sha256(token), userId, expires)
+    .run()
   setCookie(c, SESSION_COOKIE, token, {
-    httpOnly: true, sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * SECONDS_PER_DAY,
+    httpOnly: true,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: SESSION_DAYS * SECONDS_PER_DAY,
     secure: new URL(c.req.url).protocol === 'https:',
   })
 }
@@ -28,8 +32,10 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const user = token
     ? await c.env.DB.prepare(
         `SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
-         WHERE s.token_hash = ? AND s.expires_at > ?`
-      ).bind(await sha256(token), new Date().toISOString()).first<User>()
+         WHERE s.token_hash = ? AND s.expires_at > ?`,
+      )
+        .bind(await sha256(token), new Date().toISOString())
+        .first<User>()
     : null
   if (!user) return c.json({ error: 'Not logged in' }, 401)
   c.set('user', user)

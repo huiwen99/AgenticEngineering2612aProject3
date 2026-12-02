@@ -25,10 +25,11 @@ cats.patch('/:id', async (c) => {
   const body = await readJson(c)
   const name = field(body, 'name').trim().slice(0, CAT_NAME_MAX)
   const kind = parseKind(body?.kind)
-  if (!name) return c.json({ error: "Please give the cat a name" }, 400)
+  if (!name) return c.json({ error: 'Please give the cat a name' }, 400)
   try {
     const res = await c.env.DB.prepare('UPDATE cats SET name = ?, kind = ? WHERE id = ? AND user_id = ?')
-      .bind(name, kind, c.req.param('id'), me.id).run()
+      .bind(name, kind, c.req.param('id'), me.id)
+      .run()
     if (!res.meta.changes) return c.json({ error: 'Not found or not yours' }, 404)
     return c.json({ ok: true })
   } catch (e) {

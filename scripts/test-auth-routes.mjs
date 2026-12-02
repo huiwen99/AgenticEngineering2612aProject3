@@ -7,20 +7,33 @@ const J = { 'content-type': 'application/json' }
 
 // [method, path, body, expected statuses]
 const PROTECTED = [
-  ['GET', '/api/me'], ['POST', '/api/logout-all'], ['POST', '/api/account/delete'], ['GET', '/api/config'],
-  ['GET', '/api/members'], ['GET', '/api/cats'], ['GET', '/api/cats/1'], ['PATCH', '/api/cats/1'],
-  ['GET', '/api/photos'], ['POST', '/api/photos'], ['DELETE', '/api/photos/1'],
-  ['PUT', '/api/photos/1/reaction'], ['DELETE', '/api/photos/1/reaction'],
-  ['GET', '/api/featured'], ['GET', '/api/images/1'],
-  ['GET', '/api/does-not-exist'], ['GET', '/api/admin/members/x'], // unknown paths / non-DELETE admin: still behind the session
+  ['GET', '/api/me'],
+  ['POST', '/api/logout-all'],
+  ['POST', '/api/account/delete'],
+  ['GET', '/api/config'],
+  ['GET', '/api/members'],
+  ['GET', '/api/cats'],
+  ['GET', '/api/cats/1'],
+  ['PATCH', '/api/cats/1'],
+  ['GET', '/api/photos'],
+  ['POST', '/api/photos'],
+  ['DELETE', '/api/photos/1'],
+  ['PUT', '/api/photos/1/reaction'],
+  ['DELETE', '/api/photos/1/reaction'],
+  ['GET', '/api/featured'],
+  ['GET', '/api/images/1'],
+  ['GET', '/api/does-not-exist'],
+  ['GET', '/api/admin/members/x'], // unknown paths / non-DELETE admin: still behind the session
 ].map(([m, p]) => [m, p, undefined, [401]])
 
 const PUBLIC = [
-  ['POST', '/api/login', '{}', [401]],                 // wrong credentials (the login handler ran: not the session middleware)
-  ['POST', '/api/register', '{}', [403, 500]],         // wrong invite (500 only if INVITE_CODE is unset)
+  ['POST', '/api/login', '{}', [401]], // wrong credentials (the login handler ran: not the session middleware)
+  ['POST', '/api/register', '{}', [403, 500]], // wrong invite (500 only if INVITE_CODE is unset)
   ['POST', '/api/logout', undefined, [200]],
   ['DELETE', '/api/admin/members/nobody', undefined, [403, 404]], // no token: 404 when ADMIN_TOKEN unset, else 403
-  ['GET', '/api/login', undefined, [404]], ['GET', '/api/register', undefined, [404]], ['GET', '/api/logout', undefined, [404]],
+  ['GET', '/api/login', undefined, [404]],
+  ['GET', '/api/register', undefined, [404]],
+  ['GET', '/api/logout', undefined, [404]],
 ]
 
 let fails = 0

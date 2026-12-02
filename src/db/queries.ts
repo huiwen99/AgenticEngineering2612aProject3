@@ -17,11 +17,15 @@ export const FEATURED_SQL = `SELECT * FROM (${POST_SELECT} WHERE p.created_at >=
 
 export function serializePost(p: PostRow, meId: number) {
   return {
-    id: p.id, createdAt: p.created_at, owner: p.username, mine: p.user_id === meId,
+    id: p.id,
+    createdAt: p.created_at,
+    owner: p.username,
+    mine: p.user_id === meId,
     cat: { id: p.cat_id, name: p.cat_name, kind: p.kind },
     images: JSON.parse(p.images) as number[],
     reactions: JSON.parse(p.reactions) as Record<string, number>,
-    total: p.total, myReaction: p.my_reaction,
+    total: p.total,
+    myReaction: p.my_reaction,
   }
 }
 
@@ -37,5 +41,11 @@ export const CAT_SELECT = `
   ) WHERE photos > 0`
 
 export const serializeCat = (r: CatRow, meId: number) => ({
-  id: r.id, name: r.name, kind: r.kind, owner: r.owner, mine: r.user_id === meId, photos: r.photos, cover: r.cover,
+  id: r.id,
+  name: r.name,
+  kind: r.kind,
+  owner: r.owner,
+  mine: r.user_id === meId,
+  photos: r.photos,
+  cover: r.cover,
 })

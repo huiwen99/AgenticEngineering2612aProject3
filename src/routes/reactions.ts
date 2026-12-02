@@ -15,13 +15,16 @@ reactions.put('/', async (c) => {
   if (!exists) return c.json({ error: 'Not found' }, 404)
   await c.env.DB.prepare(
     `INSERT INTO reactions (photo_id, user_id, emoji) VALUES (?, ?, ?)
-     ON CONFLICT(photo_id, user_id) DO UPDATE SET emoji = excluded.emoji`
-  ).bind(c.req.param('id'), me.id, emoji).run()
+     ON CONFLICT(photo_id, user_id) DO UPDATE SET emoji = excluded.emoji`,
+  )
+    .bind(c.req.param('id'), me.id, emoji)
+    .run()
   return c.json({ ok: true })
 })
 
 reactions.delete('/', async (c) => {
   await c.env.DB.prepare('DELETE FROM reactions WHERE photo_id = ? AND user_id = ?')
-    .bind(c.req.param('id'), c.get('user').id).run()
+    .bind(c.req.param('id'), c.get('user').id)
+    .run()
   return c.json({ ok: true })
 })

@@ -7,7 +7,8 @@ images.use('*', requireAuth)
 
 images.get('/:id', async (c) => {
   const row = await c.env.DB.prepare('SELECT r2_key, content_type FROM photo_images WHERE id = ?')
-    .bind(c.req.param('id')).first<ImageRow>()
+    .bind(c.req.param('id'))
+    .first<ImageRow>()
   if (!row) return c.json({ error: 'Not found' }, 404)
   // no-cache + strong ETag: browsers may keep the file but must revalidate, and the row lookup above
   // means a deleted image 404s on revalidation instead of being served from a stale cache.

@@ -15,7 +15,10 @@ export const sameOriginOnly = createMiddleware<AppEnv>(async (c, next) => {
   if (SAFE_METHODS.has(c.req.method)) return next()
   const site = c.req.header('Sec-Fetch-Site')
   const origin = c.req.header('Origin')
-  if ((site && site !== 'same-origin' && site !== 'none') || (origin !== undefined && origin !== new URL(c.req.url).origin)) {
+  if (
+    (site && site !== 'same-origin' && site !== 'none') ||
+    (origin !== undefined && origin !== new URL(c.req.url).origin)
+  ) {
     return c.json({ error: 'Cross-site request blocked' }, 403)
   }
   return next()
